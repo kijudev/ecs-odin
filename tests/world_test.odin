@@ -112,8 +112,8 @@ destroy_destroys_parts :: proc(t: ^testing.T) {
 	destroyed_count = 0
 
 	vel := Velocity{1, 1}
-	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, &vel)
-	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, &vel)
+	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, vel)
+	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, vel)
 	ecs.world_destroy(&world)
 
 	testing.expect_value(t, destroyed_count, 2)
@@ -126,7 +126,7 @@ reset_kills_everything_keeps_registrations :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set_now(&world, thing, .Position, &Position{1, 2})
+	ecs.set_now(&world, thing, .Position, Position{1, 2})
 	ecs.world_reset(&world)
 
 	testing.expect(t, !ecs.world_is_alive(&world, thing))
@@ -149,7 +149,7 @@ set_now_and_get_part :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set_now(&world, thing, .Position, &Position{1, 2})
+	ecs.set_now(&world, thing, .Position, Position{1, 2})
 
 	testing.expect(t, ecs.world_has(&world, thing, .Position))
 	testing.expect(t, !ecs.world_has(&world, thing, .Velocity))
@@ -159,37 +159,13 @@ set_now_and_get_part :: proc(t: ^testing.T) {
 }
 
 @(test)
-set_now_overloads :: proc(t: ^testing.T) {
-	world: World
-	make_world(&world)
-	defer ecs.world_destroy(&world)
-
-	a := ecs.world_spawn(&world)
-	b := ecs.world_spawn(&world)
-	c := ecs.world_spawn(&world)
-	d := ecs.world_spawn(&world)
-
-	position := Position{3, 4}
-	by_value := ecs.set_now(&world, a, .Position, Position{1, 2})
-	by_pointer := ecs.set_now(&world, b, .Position, &position)
-	zeroed := ecs.set_now(&world, c, .Position, Position)
-	from_nil := ecs.set_now(&world, d, .Position, (^Position)(nil))
-
-	testing.expect_value(t, by_value^, Position{1, 2})
-	testing.expect_value(t, by_pointer^, Position{3, 4})
-	testing.expect_value(t, zeroed^, Position{})
-	testing.expect_value(t, from_nil^, Position{})
-	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 4)
-}
-
-@(test)
 remove_now_removes_part :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set_now(&world, thing, .Position, &Position{1, 2})
+	ecs.set_now(&world, thing, .Position, Position{1, 2})
 	ecs.set_now(&world, thing, .Tag, Tag{})
 
 	testing.expect(t, ecs.world_remove_now(&world, thing, .Position))
@@ -211,9 +187,9 @@ kill_now_removes_all_parts :: proc(t: ^testing.T) {
 
 	a := ecs.world_spawn(&world)
 	b := ecs.world_spawn(&world)
-	ecs.set_now(&world, a, .Position, &Position{1, 1})
-	ecs.set_now(&world, a, .Velocity, &Velocity{1, 1})
-	ecs.set_now(&world, b, .Position, &Position{2, 2})
+	ecs.set_now(&world, a, .Position, Position{1, 1})
+	ecs.set_now(&world, a, .Velocity, Velocity{1, 1})
+	ecs.set_now(&world, b, .Position, Position{2, 2})
 
 	testing.expect(t, ecs.world_kill_now(&world, a))
 
@@ -261,7 +237,7 @@ set_now_on_dead_thing_returns_nil :: proc(t: ^testing.T) {
 	new := ecs.world_spawn(&world)
 
 	testing.expect(t, ecs.set_now(&world, old, .Position, Position{1, 2}) == nil)
-	testing.expect(t, ecs.set_now(&world, ecs.THING_NIL, .Position, Position) == nil)
+	testing.expect(t, ecs.set_now(&world, ecs.THING_NIL, .Position, Position{}) == nil)
 	testing.expect(t, !ecs.world_add_now(&world, old, .Tag))
 	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 0)
 	testing.expect_value(t, ecs.world_count_parts(&world, .Tag), 0)
@@ -327,32 +303,20 @@ later_waits_for_apply :: proc(t: ^testing.T) {
 }
 
 @(test)
-set_later_overloads :: proc(t: ^testing.T) {
+set_later_copies_part :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	a := ecs.world_spawn(&world)
-	b := ecs.world_spawn(&world)
-	c := ecs.world_spawn(&world)
-	d := ecs.world_spawn(&world)
-
-	position := Position{3, 4}
-	ecs.set_later(&world, a, .Position, Position{1, 2})
-	ecs.set_later(&world, b, .Position, &position)
-	ecs.set_later(&world, c, .Position, Position)
-	ecs.set_later(&world, d, .Position, (^Position)(nil))
+	thing := ecs.world_spawn(&world)
+	position := Position{1, 2}
+	ecs.set_later(&world, thing, .Position, position)
 
 	// The part is copied when recorded.
 	position = Position{9, 9}
 
 	ecs.world_apply(&world)
-
-	expect_part(t, &world, a, .Position, Position{1, 2})
-	expect_part(t, &world, b, .Position, Position{3, 4})
-	expect_part(t, &world, c, .Position, Position{})
-	expect_part(t, &world, d, .Position, Position{})
-	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 4)
+	expect_part(t, &world, thing, .Position, Position{1, 2})
 }
 
 @(test)

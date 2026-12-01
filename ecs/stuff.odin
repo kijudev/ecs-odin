@@ -125,7 +125,7 @@ stuff_count_parts :: proc(stuff: Stuff($K, $S), kind: K) -> int {
 }
 
 /* See set_now. */
-stuff_set_value_now :: proc(
+stuff_set_now :: proc(
 	stuff: Stuff($K, $S),
 	thing: Thing,
 	kind: K,
@@ -134,19 +134,7 @@ stuff_set_value_now :: proc(
 	T !=
 	typeid {
 	stuff_assert_writes(stuff, kind)
-	return world_set_value_now(stuff.world, thing, kind, part)
-}
-
-/* See set_now. */
-stuff_set_pointer_now :: proc(stuff: Stuff($K, $S), thing: Thing, kind: K, part: ^$T) -> ^T {
-	stuff_assert_writes(stuff, kind)
-	return world_set_pointer_now(stuff.world, thing, kind, part)
-}
-
-/* See set_now. */
-stuff_set_zero_now :: proc(stuff: Stuff($K, $S), thing: Thing, kind: K, $T: typeid) -> ^T {
-	stuff_assert_writes(stuff, kind)
-	return world_set_zero_now(stuff.world, thing, kind, T)
+	return world_set_now(stuff.world, thing, kind, part)
 }
 
 /* See add_now. */
@@ -162,7 +150,7 @@ stuff_remove_now :: proc(stuff: Stuff($K, $S), thing: Thing, kind: K) -> bool {
 }
 
 /* See set_later. */
-stuff_set_value_later :: proc(
+stuff_set_later :: proc(
 	stuff: Stuff($K, $S),
 	thing: Thing,
 	kind: K,
@@ -170,17 +158,7 @@ stuff_set_value_later :: proc(
 ) where !intrinsics.type_is_pointer(T),
 	T !=
 	typeid {
-	world_set_value_later(stuff.world, thing, kind, part)
-}
-
-/* See set_later. */
-stuff_set_pointer_later :: proc(stuff: Stuff($K, $S), thing: Thing, kind: K, part: ^$T) {
-	world_set_pointer_later(stuff.world, thing, kind, part)
-}
-
-/* See set_later. */
-stuff_set_zero_later :: proc(stuff: Stuff($K, $S), thing: Thing, kind: K, $T: typeid) {
-	world_set_zero_later(stuff.world, thing, kind, T)
+	world_set_later(stuff.world, thing, kind, part)
 }
 
 /* See add_later. */

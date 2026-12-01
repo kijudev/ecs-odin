@@ -240,7 +240,7 @@ world_count_parts :: proc(world: ^World($K, $S), kind: K) -> int {
 }
 
 /* See set_now. */
-world_set_value_now :: proc(
+world_set_now :: proc(
 	world: ^World($K, $S),
 	thing: Thing,
 	kind: K,
@@ -248,20 +248,10 @@ world_set_value_now :: proc(
 ) -> ^T where !intrinsics.type_is_pointer(T),
 	T !=
 	typeid {
+	part_pool_assert_type(&world.part_pool, kind, T)
 	part := part
 
-	return world_set_pointer_now(world, thing, kind, &part)
-}
-
-/* See set_now. */
-world_set_pointer_now :: proc(world: ^World($K, $S), thing: Thing, kind: K, part: ^$T) -> ^T {
-	part_pool_assert_type(&world.part_pool, kind, T)
-	return cast(^T)set_raw(world, thing, kind, part)
-}
-
-/* See set_now. */
-world_set_zero_now :: proc(world: ^World($K, $S), thing: Thing, kind: K, $T: typeid) -> ^T {
-	return world_set_pointer_now(world, thing, kind, (^T)(nil))
+	return cast(^T)set_raw(world, thing, kind, &part)
 }
 
 /* See add_now. */
@@ -505,7 +495,7 @@ world_detach_later :: proc(world: ^World($K, $S), kind: K, child: Thing) {
 }
 
 /* See set_later. */
-world_set_value_later :: proc(
+world_set_later :: proc(
 	world: ^World($K, $S),
 	thing: Thing,
 	kind: K,
@@ -513,26 +503,11 @@ world_set_value_later :: proc(
 ) where !intrinsics.type_is_pointer(T),
 	T !=
 	typeid {
-	part := part
-
-	world_set_pointer_later(world, thing, kind, &part)
-}
-
-/* See set_later. */
-world_set_pointer_later :: proc(world: ^World($K, $S), thing: Thing, kind: K, part: ^$T) {
 	part_pool_assert_type(&world.part_pool, kind, T)
 	if thing == THING_NIL do return
 
-	if part == nil {
-		cmd_buffer_record_set_zero(&world.cmd_buffer, thing, kind)
-	} else {
-		cmd_buffer_record_set_value(&world.cmd_buffer, thing, kind, part, size_of(T))
-	}
-}
-
-/* See set_later. */
-world_set_zero_later :: proc(world: ^World($K, $S), thing: Thing, kind: K, $T: typeid) {
-	world_set_pointer_later(world, thing, kind, (^T)(nil))
+	part := part
+	cmd_buffer_record_set_value(&world.cmd_buffer, thing, kind, &part, size_of(T))
 }
 
 /* See add_later. */

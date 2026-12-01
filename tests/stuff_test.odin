@@ -61,8 +61,7 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	expect_part(t, &world, thing, .Position, Position{1, 2})
 
 	vel := Velocity{3, 4}
-	testing.expect_value(t, ecs.set_now(stuff, thing, .Velocity, &vel)^, vel)
-	testing.expect_value(t, ecs.set_now(stuff, thing, .Velocity, Velocity)^, Velocity{})
+	testing.expect_value(t, ecs.set_now(stuff, thing, .Velocity, vel)^, vel)
 
 	testing.expect(t, ecs.add_now(stuff, thing, .Tag))
 	testing.expect(t, ecs.has(stuff, thing, .Tag))
@@ -88,8 +87,8 @@ stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
 
 	vel := Velocity{3, 4}
 	ecs.set_later(stuff, a, .Position, Position{1, 2})
-	ecs.set_later(stuff, a, .Velocity, &vel)
-	ecs.set_later(stuff, b, .Position, Position)
+	ecs.set_later(stuff, a, .Velocity, vel)
+	ecs.set_later(stuff, b, .Position, Position{})
 	ecs.add_later(stuff, a, .Tag)
 	ecs.remove_later(stuff, b, .Tag)
 

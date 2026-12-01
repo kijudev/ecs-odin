@@ -78,8 +78,8 @@ Every call asserts that the kind is registered, and the typed ones that the type
 `Part_Set`. The asserts are also available on their own as `part_pool_assert_registered` and
 `part_pool_assert_type`, and vanish entirely with `-disable-assert`.
 
-Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set_now` variants live
-on the world, which checks the type first. There are no proc groups. To remove every part of a
+Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set_now` lives on
+the world, which checks the type first. There are no proc groups. To remove every part of a
 thing, the world walks its archetype and calls `remove_unchecked` on each kind.
 
 # Stashes

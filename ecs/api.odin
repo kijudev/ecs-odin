@@ -256,9 +256,8 @@ count_parts :: proc {
 }
 
 /*
-Sets the thing's part, adding it or overwriting the one it has. Takes a value, a pointer to
-copy from (nil zeroes the part) or just the type to zero it. Overwriting runs `destroy` on the
-old part.
+Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
+runs `destroy` on the old part.
 
 Returns the part in the world, or nil if the thing is dead. The pointer is valid until a part of
 this kind is added to or removed from any thing.
@@ -269,12 +268,8 @@ Asserts:
 - the system declared `kind` in its writes (stuff variant).
 */
 set_now :: proc {
-	world_set_value_now,
-	world_set_pointer_now,
-	world_set_zero_now,
-	stuff_set_value_now,
-	stuff_set_pointer_now,
-	stuff_set_zero_now,
+	world_set_now,
+	stuff_set_now,
 }
 
 /*
@@ -307,20 +302,16 @@ remove_now :: proc {
 }
 
 /*
-Records a set to run on the next apply, with the same variants as `set_now`. The value is copied
-when recorded. A thing that is dead by then is skipped, and THING_NIL is not recorded at all.
+Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is dead
+by then is skipped, and THING_NIL is not recorded at all.
 
 Asserts:
 - `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 */
 set_later :: proc {
-	world_set_value_later,
-	world_set_pointer_later,
-	world_set_zero_later,
-	stuff_set_value_later,
-	stuff_set_pointer_later,
-	stuff_set_zero_later,
+	world_set_later,
+	stuff_set_later,
 }
 
 /*
