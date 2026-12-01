@@ -1,3 +1,4 @@
 tests.bin
 bench/build/
 build/
+profile.json.gz
