@@ -1,7 +1,5 @@
 package bench
 
-// oecs implementation of CASES.md. Run with: just oecs
-
 main :: proc() {
 	context.allocator = counting_allocator()
 

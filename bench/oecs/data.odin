@@ -1,11 +1,7 @@
 package bench
 
-// Shuffles and hierarchy shapes shared by every case. Mirrors common/data.hpp exactly, so the
-// checksums of all libraries can be compared.
-
 // >------------------------------------------------------------------ Shuffling
 
-// splitmix64 finalizer.
 hash :: proc(i: u64) -> u64 {
 	i := i
 	i += 0x9E3779B97F4A7C15
@@ -14,7 +10,6 @@ hash :: proc(i: u64) -> u64 {
 	return i ~ (i >> 31)
 }
 
-// 0 .. n-1, shuffled. Filled by the harness before the cases of each size run.
 perm: []int
 
 make_perm :: proc(n: int) {
@@ -27,7 +22,6 @@ make_perm :: proc(n: int) {
 	}
 }
 
-// Whether entity i is in the `permille` part of a sparse setup.
 is_sparse :: proc(i, permille: int) -> bool {
 	return hash(u64(i)) % 1000 < u64(permille)
 }
@@ -40,7 +34,6 @@ Shape :: enum {
 	Chain,
 }
 
-// The parent index of entity i, or -1 for a root. Always lower than i.
 parent_of :: #force_inline proc(shape: Shape, i: int) -> int {
 	switch shape {
 	case .Tree:
@@ -62,9 +55,6 @@ count_roots :: proc(shape: Shape, n: int) -> int {
 	return roots
 }
 
-// The new parent of a reparented entity c: a random root of the original shape below c. Lower
-// than c, so never one of its descendants, and shallow, so depths stay far below flecs' limit
-// of 128.
 reparent_target :: proc(shape: Shape, c: int) -> int {
 	stride := shape == .Tree ? c : shape == .Forest ? 7 : 64
 	return stride * int(hash(u64(c)) % u64((c - 1) / stride + 1))

@@ -41,6 +41,20 @@ profile case="*" n="100000": _dir
 compare:
     python3 compare.py build/*.csv
 
+# Write compile_commands.json for clangd (generated because the include paths are nix store paths).
+compdb:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    entry() { printf '  {"directory": "%s", "file": "%s", "command": "{{cxx}} {{cxxflags}} %s -c %s"}' "$PWD" "$1" "$2" "$1"; }
+    {
+        echo '['
+        sep=''
+        for f in common/*.cpp; do printf "$sep"; entry "$f" ''; sep=',\n'; done
+        for f in entt/*.cpp; do printf "$sep"; entry "$f" "-I$ENTT_INCLUDE"; done
+        for f in flecs/*.cpp; do printf "$sep"; entry "$f" "-I$FLECS_SRC/distr"; done
+        printf '\n]\n'
+    } > compile_commands.json
+
 # Delete the benchmark build output.
 clean:
     rm -rf build

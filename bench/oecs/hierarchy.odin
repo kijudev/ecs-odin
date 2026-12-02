@@ -4,8 +4,6 @@ import "core:strings"
 
 import ecs "../../ecs"
 
-// Hierarchy cases, see CASES.md.
-
 // >-------------------------------------------------------------------- Helpers
 
 attach_all :: proc(w: ^World, $shape: Shape, n: int) {
@@ -132,7 +130,7 @@ reparent_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
 	w: World
 	make_shape(&w, shape, n)
 	defer ecs.world_destroy(&w)
-	propagate(&w) // As in a running game: roots that lose all children keep a fresh Global.
+	propagate(&w)
 
 	for timed(s, n / 10) {
 		for j in 0 ..< n / 10 {
@@ -178,18 +176,56 @@ kill_small_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
 shape_cases :: proc($shape: Shape, name: string) -> [10]Case {
 	n :: proc(prefix, name: string) -> string {return strings.concatenate({prefix, name})}
 
-	// odinfmt: disable
 	return {
-		{"hierarchy", n("attach.", name), proc(s: ^Sampler, n: int) -> f64 {return attach_case(s, n, shape)}},
-		{"hierarchy", n("attach.later.", name), proc(s: ^Sampler, n: int) -> f64 {return attach_later_case(s, n, shape)}},
-		{"hierarchy", n("rebuild.", name), proc(s: ^Sampler, n: int) -> f64 {return rebuild_case(s, n, shape)}},
-		{"hierarchy", n("propagate.", name), proc(s: ^Sampler, n: int) -> f64 {return propagate_case(s, n, shape)}},
-		{"hierarchy", n("parent.seq.", name), proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, false)}},
-		{"hierarchy", n("parent.rand.", name), proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, true)}},
-		{"hierarchy", n("children.", name), proc(s: ^Sampler, n: int) -> f64 {return children_case(s, n, shape)}},
-		{"hierarchy", n("reparent.", name), proc(s: ^Sampler, n: int) -> f64 {return reparent_case(s, n, shape)}},
-		{"hierarchy", n("kill.whole.", name), proc(s: ^Sampler, n: int) -> f64 {return kill_whole_case(s, n, shape)}},
-		{"hierarchy", n("kill.small.", name), proc(s: ^Sampler, n: int) -> f64 {return kill_small_case(s, n, shape)}},
+		{
+			"hierarchy",
+			n("attach.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return attach_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("attach.later.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return attach_later_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("rebuild.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return rebuild_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("propagate.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return propagate_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("parent.seq.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, false)},
+		},
+		{
+			"hierarchy",
+			n("parent.rand.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, true)},
+		},
+		{
+			"hierarchy",
+			n("children.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return children_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("reparent.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return reparent_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("kill.whole.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return kill_whole_case(s, n, shape)},
+		},
+		{
+			"hierarchy",
+			n("kill.small.", name),
+			proc(s: ^Sampler, n: int) -> f64 {return kill_small_case(s, n, shape)},
+		},
 	}
-	// odinfmt: enable
 }

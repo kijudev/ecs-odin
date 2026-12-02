@@ -1,7 +1,3 @@
-// Hierarchy cases, see CASES.md. Every case runs twice: with the ChildOf pair (one table per
-// parent, reported as `flecs`) and with the non-fragmenting Parent component (`flecs-parent`).
-// flecs keeps its own parent-first order, so there is no `rebuild` case.
-
 #include <string>
 
 #include "world.hpp"
@@ -23,7 +19,8 @@ void propagate_one(const Local &local, Global &global, const Global *parent) {
     global = parent ? Global{parent->x + local.x, parent->y + local.y} : Global{local.x, local.y};
 }
 
-// Propagation over ChildOf: one cascade query visits parents before their children.
+// Propagation over ChildOf: one cascade query visits parents before their
+// children.
 struct ChildOfPropagate {
     flecs::query<const Local, Global, const Global *> q;
 
@@ -33,15 +30,17 @@ struct ChildOfPropagate {
     void run() { q.each(propagate_one); }
 };
 
-// Propagation over Parent: the roots first, then the children one depth group at a time.
-// Groups are not iterated in depth order on their own, hence the explicit loop.
+// Propagation over Parent: the roots first, then the children one depth group
+// at a time. Groups are not iterated in depth order on their own, hence the
+// explicit loop.
 struct ParentPropagate {
     World &w;
     flecs::query<const Local, Global> roots;
     flecs::query<const Local, Global, const flecs::Parent> children;
 
     explicit ParentPropagate(World &w)
-        : w(w), roots(w.query_builder<const Local, Global>().without<flecs::Parent>().build()),
+        : w(w),
+          roots(w.query_builder<const Local, Global>().without<flecs::Parent>().build()),
           children(w.query_builder<const Local, Global, const flecs::Parent>()
                        .group_by(flecs::ParentDepth)
                        .build()) {}
@@ -72,7 +71,8 @@ void make_nodes(World &w, int n) {
 template <bool P>
 void attach_all(Shape shape, int n) {
     for (int i = 0; i < n; i++)
-        if (int p = parent_of(shape, i); p >= 0) attach<P>(things[i], things[p]);
+        if (int p = parent_of(shape, i); p >= 0)
+            attach<P>(things[i], things[p]);
 }
 
 template <bool P>
@@ -90,7 +90,8 @@ double global_sum(World &w) {
 double count_children() {
     double count = 0;
     for (auto t : things)
-        if (t.is_alive()) count += t.parent() != 0;
+        if (t.is_alive())
+            count += t.parent() != 0;
     return count;
 }
 
@@ -114,7 +115,8 @@ double attach_later_case(Sampler &s, int n) {
     s.time(n - count_roots(S, n), [&] {
         auto stage = w.get_stage(0);
         for (int i = 0; i < n; i++)
-            if (int p = parent_of(S, i); p >= 0) attach<P>(things[i].stage(stage), things[p]);
+            if (int p = parent_of(S, i); p >= 0)
+                attach<P>(things[i].stage(stage), things[p]);
         stage.merge();
     });
 
@@ -139,7 +141,8 @@ double parent_case(Sampler &s, int n) {
 
     double count = 0;
     s.repeat(n, [&] {
-        for (int j = 0; j < n; j++) count += things[Rand ? perm[j] : j].parent() != 0;
+        for (int j = 0; j < n; j++)
+            count += things[Rand ? perm[j] : j].parent() != 0;
     });
 
     return count;
@@ -152,7 +155,8 @@ double children_case(Sampler &s, int n) {
 
     double count = 0;
     s.repeat(n, [&] {
-        for (auto t : things) t.children([&](flecs::entity) { count += 1; });
+        for (auto t : things)
+            t.children([&](flecs::entity) { count += 1; });
     });
 
     return count;
@@ -167,7 +171,8 @@ double reparent_case(Sampler &s, int n) {
 
     s.time(n / 10, [&] {
         for (int j = 0; j < n / 10; j++)
-            if (int c = perm[j]; c > 0) attach<P>(things[c], things[reparent_target(S, c)]);
+            if (int c = perm[j]; c > 0)
+                attach<P>(things[c], things[reparent_target(S, c)]);
     });
 
     propagate.run();
@@ -181,7 +186,8 @@ double kill_whole_case(Sampler &s, int n) {
 
     s.time(n, [&] {
         for (int i = 0; i < n; i++)
-            if (parent_of(S, i) < 0) things[i].destruct();
+            if (parent_of(S, i) < 0)
+                things[i].destruct();
     });
 
     return count_alive(w);
@@ -194,7 +200,8 @@ double kill_small_case(Sampler &s, int n) {
 
     s.time(n / 100, [&] {
         for (int j = 0; j < n / 100; j++)
-            if (things[perm[j]].is_alive()) things[perm[j]].destruct();
+            if (things[perm[j]].is_alive())
+                things[perm[j]].destruct();
     });
 
     return count_alive(w);

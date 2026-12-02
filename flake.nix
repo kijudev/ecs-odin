@@ -24,9 +24,9 @@
             pkgs.ols
             pkgs.lldb
             pkgs.just
+            pkgs.clang-tools
             pkgs.clang
             pkgs.python3
-            # nixpkgs' samply forgets to link sqlite, drop the override once upstream fixes it.
             (pkgs.samply.overrideAttrs (old: {
               buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
             }))

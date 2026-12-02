@@ -2,8 +2,6 @@ package bench
 
 import ecs "../../ecs"
 
-// oecs setups shared by the flat and hierarchy cases.
-
 Kind :: enum {
 	A,
 	B,
@@ -38,15 +36,10 @@ PART :: Part {
 }
 LOCAL :: Vec2{1, 1}
 
-// things[i] is the i-th spawned thing.
 things: []Thing
 
 // >---------------------------------------------------------------------- Setup
 
-/*
-Initializes the world with room for n things, the least oecs needs. Only hierarchy cases register
-the hierarchy, since it allocates room for every thing up front.
-*/
 make_world :: proc(w: ^World, n: int, hierarchy := false) {
 	ecs.world_init(w, {capacity = max(n + 1, ecs.THING_POOL_MIN_CAPACITY)})
 	ecs.register_part(w, .A, Part)
@@ -59,7 +52,6 @@ make_world :: proc(w: ^World, n: int, hierarchy := false) {
 	if hierarchy do ecs.register_hierarchy(w, .Transform)
 }
 
-/* Spawns n things, setting `parts` on each in A, B, C, D, Local, Global order. */
 spawn :: proc(w: ^World, n: int, $parts: bit_set[Kind]) {
 	if len(things) != n {
 		delete(things)

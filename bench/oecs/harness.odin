@@ -10,8 +10,6 @@ import "core:strconv"
 import "core:strings"
 import "core:time"
 
-// The sampling harness, see "Method" in CASES.md. common/harness.cpp follows the same rules.
-
 MAX_SAMPLES :: 30
 MIN_SAMPLES :: 5
 WALL_CAP_SAMPLES :: 3
@@ -19,10 +17,6 @@ MIN_TIMED_NS :: 0.1e9
 WALL_CAP_NS :: 3e9
 MIN_RUN_NS :: 50e3
 
-/*
-Runs one sample: builds a world (untimed), wraps the measured part in a `timed` or `repeated`
-loop, and returns a checksum of the world afterwards.
-*/
 Case_Proc :: #type proc(s: ^Sampler, n: int) -> f64
 
 Case :: struct {
@@ -32,8 +26,8 @@ Case :: struct {
 }
 
 Sampler :: struct {
-	k:                  int, // Runs per repeated sample, picked from the warm-up.
-	runs:               int, // Runs in the last sample: 1 for timed, k for repeated.
+	k:                  int,
+	runs:               int,
 	left:               int,
 	looping:            bool,
 	timed:              bool,
@@ -42,16 +36,10 @@ Sampler :: struct {
 	took_ns, ns_per_op: f64,
 }
 
-/* Use as `for timed(s, ops) { ... }`: times the body once. `ops` is how many operations it does. */
 timed :: #force_inline proc(s: ^Sampler, ops: int) -> bool {
 	return sample_loop(s, ops, 1)
 }
 
-/*
-Use as `for repeated(s, ops) { ... }`: times the body k times in a row on the same world, with k
-picked by the harness so tiny runs stay measurable. Only for operations that can run again on
-their own result.
-*/
 repeated :: #force_inline proc(s: ^Sampler, ops: int) -> bool {
 	return sample_loop(s, ops, s.k)
 }
@@ -82,7 +70,6 @@ sample_loop :: #force_inline proc(s: ^Sampler, ops, runs: int) -> bool {
 
 // >------------------------------------------------------------------------ Run
 
-/* Parses `--n 10000,100000` and `--case 'query.*'`, runs the matching cases and prints CSV. */
 run :: proc(lib: string, cases: []Case) {
 	sizes := []int{10_000, 100_000, 1_000_000}
 	patterns: []string
@@ -178,7 +165,6 @@ median :: proc(values: []f64) -> f64 {
 	return len(values) % 2 == 1 ? values[mid] : (values[mid - 1] + values[mid]) / 2
 }
 
-// Glob match with `*` only, which is all `--case` needs.
 @(private = "file")
 matches :: proc(patterns: []string, id: string) -> bool {
 	if len(patterns) == 0 do return true
@@ -198,10 +184,6 @@ glob :: proc(pattern, s: string) -> bool {
 
 // >--------------------------------------------------------------------- Memory
 
-/*
-Counts every allocation like common/memory.cpp: glibc malloc underneath, sizes from
-malloc_usable_size. main installs it as context.allocator.
-*/
 memory: struct {
 	live, peak: int,
 }

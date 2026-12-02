@@ -20,7 +20,8 @@ int main(int argc, char **argv) {
     count_flecs_allocations();
 
     auto cases = flat_cases();
-    for (auto &c : hierarchy_cases()) cases.push_back(c);
+    for (auto &c : hierarchy_cases())
+        cases.push_back(c);
 
     return bench::run("flecs", cases, argc, argv);
 }

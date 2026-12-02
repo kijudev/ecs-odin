@@ -108,7 +108,6 @@ remove_d :: proc(s: ^Sampler, n: int) -> f64 {
 
 // >-------------------------------------------------------------------- Queries
 
-/* A.x += 1 + the x of every other part in `include`. A is always included. */
 query :: proc(stuff: Stuff, $include: bit_set[Kind], exclude: bit_set[Kind] = {}) {
 	q := ecs.query_make(stuff, include, exclude)
 	for _ in ecs.query_iter(&q) {
@@ -188,8 +187,6 @@ baseline :: proc(s: ^Sampler, n: int) -> f64 {
 
 // >--------------------------------------------------------------------- Access
 
-// The j-th thing in spawn order, or in shuffled order. rand is a constant at every call, so the
-// branch folds away.
 handle :: #force_inline proc(rand: bool, j: int) -> Thing {
 	return rand ? things[perm[j]] : things[j]
 }
@@ -316,35 +313,47 @@ churn_after :: proc(s: ^Sampler, n: int) -> f64 {
 
 // >---------------------------------------------------------------------- Cases
 
-// odinfmt: disable
 flat_cases := []Case {
 	{"lifecycle", "spawn.0", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {})}},
 	{"lifecycle", "spawn.1", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A})}},
 	{"lifecycle", "spawn.2", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B})}},
-	{"lifecycle", "spawn.3", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B, .C})}},
-	{"lifecycle", "spawn.4", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B, .C, .D})}},
+	{
+		"lifecycle",
+		"spawn.3",
+		proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B, .C})},
+	},
+	{
+		"lifecycle",
+		"spawn.4",
+		proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B, .C, .D})},
+	},
 	{"lifecycle", "kill", kill},
 	{"lifecycle", "kill.later", kill_later},
-
 	{"structure", "add.tag", add_tag},
 	{"structure", "add.tag.later", add_tag_later},
 	{"structure", "remove.tag", remove_tag},
 	{"structure", "add.D", add_d},
 	{"structure", "remove.D", remove_d},
-
 	{"query", "uniform.1", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A})}},
 	{"query", "uniform.2", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B})}},
 	{"query", "uniform.3", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B, .C})}},
-	{"query", "uniform.4", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B, .C, .D})}},
+	{
+		"query",
+		"uniform.4",
+		proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B, .C, .D})},
+	},
 	{"query", "exclude", exclude},
 	{"query", "sparse.10", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 10)}},
 	{"query", "sparse.100", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 100)}},
 	{"query", "sparse.500", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 500)}},
 	{"query", "fragmented.1", proc(s: ^Sampler, n: int) -> f64 {return fragmented(s, n, {.A})}},
-	{"query", "fragmented.2", proc(s: ^Sampler, n: int) -> f64 {return fragmented(s, n, {.A, .B})}},
+	{
+		"query",
+		"fragmented.2",
+		proc(s: ^Sampler, n: int) -> f64 {return fragmented(s, n, {.A, .B})},
+	},
 	{"query", "system", system},
 	{"query", "baseline", baseline},
-
 	{"access", "get.1.seq", proc(s: ^Sampler, n: int) -> f64 {return get_1(s, n, false)}},
 	{"access", "get.1.rand", proc(s: ^Sampler, n: int) -> f64 {return get_1(s, n, true)}},
 	{"access", "get.4.seq", proc(s: ^Sampler, n: int) -> f64 {return get_4(s, n, false)}},
@@ -355,8 +364,6 @@ flat_cases := []Case {
 	{"access", "has.rand", proc(s: ^Sampler, n: int) -> f64 {return has(s, n, true)}},
 	{"access", "alive.seq", proc(s: ^Sampler, n: int) -> f64 {return alive(s, n, false)}},
 	{"access", "alive.rand", proc(s: ^Sampler, n: int) -> f64 {return alive(s, n, true)}},
-
 	{"churn", "frames", churn_frames},
 	{"churn", "after", churn_after},
 }
-// odinfmt: enable

@@ -2,3 +2,6 @@ tests.bin
 bench/build/
 build/
 profile.json.gz
+bench/compile_commands.json
+.cache/
+bench/.cache/
