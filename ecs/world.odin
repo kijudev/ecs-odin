@@ -8,14 +8,15 @@ import "core:mem"
 // >-------------------------------------------------------- Constants and Types
 
 /*
-Everything the ECS keeps: things, their parts and hierarchies, stashes, deferred commands and
-scheduled systems.
+Everything the ECS keeps: things, their parts and hierarchies, which parts were written, stashes,
+deferred commands and scheduled systems.
 `K` is the one enum of part, stash and hierarchy kinds.
 */
 World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing_pool:     Thing_Pool,
 	archetype_pool: Archetype_Pool(K),
 	hierarchy_pool: Hierarchy_Pool(K),
+	dirty_pool:     Dirty_Pool(K),
 	cmd_buffer:     Cmd_Buffer(K),
 	part_pool:      Part_Pool(K),
 	stash_pool:     Stash_Pool(K),
@@ -26,10 +27,11 @@ World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 How to size and allocate a world. A zero field takes its default: the matching
 `*_DEFAULT_CAPACITY` constant, or `context.allocator` for an allocator.
 
-`static_allocator` gets everything sized here: the thing, archetype, stash and system pools, and
-the set of every registered hierarchy. It allocates only during setup, in `world_init` and the
+`static_allocator` gets everything sized here: the thing, archetype, stash and system pools, the
+set of every registered hierarchy and the bits of every dirty-tracked kind. It allocates only during setup, in `world_init` and the
 `register_*` procs, and frees only in `world_destroy`, so an arena fits.
-`dynamic_allocator` gets everything that grows with use: the part sets and the command buffer. It
+`dynamic_allocator` gets everything that grows with use: the part sets, the dirty lists and the
+command buffer. It
 allocates, resizes and frees during play.
 */
 World_Params :: struct {
@@ -72,6 +74,12 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	thing_pool_init(&world.thing_pool, params.capacity, params.static_allocator)
 	archetype_pool_init(&world.archetype_pool, params.capacity, params.static_allocator)
 	hierarchy_pool_init(&world.hierarchy_pool, params.capacity, params.static_allocator)
+	dirty_pool_init(
+		&world.dirty_pool,
+		params.capacity,
+		params.static_allocator,
+		params.dynamic_allocator,
+	)
 	stash_pool_init(&world.stash_pool, params.stash_capacity, params.static_allocator)
 	system_pool_init(&world.system_pool, params.system_capacity, params.static_allocator)
 
@@ -91,6 +99,7 @@ world_destroy :: proc(world: ^World($K)) {
 	thing_pool_destroy(&world.thing_pool)
 	archetype_pool_destroy(&world.archetype_pool)
 	hierarchy_pool_destroy(&world.hierarchy_pool)
+	dirty_pool_destroy(&world.dirty_pool)
 	cmd_buffer_destroy(&world.cmd_buffer)
 	part_pool_destroy(&world.part_pool)
 	stash_pool_destroy(&world.stash_pool)
@@ -108,6 +117,7 @@ world_reset :: proc(world: ^World($K)) {
 	thing_pool_reset(&world.thing_pool)
 	archetype_pool_reset(&world.archetype_pool)
 	hierarchy_pool_reset(&world.hierarchy_pool)
+	dirty_pool_reset(&world.dirty_pool)
 	cmd_buffer_reset(&world.cmd_buffer)
 	part_pool_reset(&world.part_pool)
 	stash_pool_reset(&world.stash_pool)
@@ -155,6 +165,7 @@ world_kill_now :: proc(world: ^World($K), thing: Thing) -> bool {
 
 	archetype_pool_remove_all(&world.archetype_pool, thing)
 	hierarchy_pool_remove_all(&world.hierarchy_pool, thing)
+	dirty_pool_remove_all(&world.dirty_pool, thing)
 	thing_pool_kill_unchecked(&world.thing_pool, thing)
 	return true
 }
@@ -215,7 +226,9 @@ world_get_part :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> 
 
 /* See write_part. */
 world_write_part :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> ^T {
-	return part_pool_get(&world.part_pool, thing, kind, T)
+	part := part_pool_get(&world.part_pool, thing, kind, T)
+	if part != nil do mark_written(world, thing, kind)
+	return part
 }
 
 /* See get_parts. */
@@ -225,6 +238,18 @@ world_get_parts :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
 
 /* See write_parts. */
 world_write_parts :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
+	parts := part_pool_get_parts(&world.part_pool, kind, T)
+	dirty_pool_on_write_all(&world.dirty_pool, kind)
+	return parts
+}
+
+/* See write_part_unmarked. */
+world_write_part_unmarked :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> ^T {
+	return part_pool_get(&world.part_pool, thing, kind, T)
+}
+
+/* See write_parts_unmarked. */
+world_write_parts_unmarked :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
 	return part_pool_get_parts(&world.part_pool, kind, T)
 }
 
@@ -264,6 +289,56 @@ world_remove_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 
 	archetype_pool_remove(&world.archetype_pool, thing, kind)
 	return true
+}
+
+// >---------------------------------------------------------------- World Dirty
+
+/* See register_dirty. */
+world_register_dirty :: proc(world: ^World($K), kind: K) {
+	fmt.assertf(
+		part_pool_is_registered(&world.part_pool, kind),
+		"Kind %v has to be registered as a part to track it as dirty.",
+		kind,
+	)
+	dirty_pool_register(&world.dirty_pool, kind)
+}
+
+/* See is_dirty_registered. */
+world_is_dirty_registered :: proc(world: ^World($K), kind: K) -> bool {
+	return dirty_pool_is_registered(&world.dirty_pool, kind)
+}
+
+/* See mark_dirty. */
+world_mark_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+	set := dirty_pool_get_set(&world.dirty_pool, kind)
+	if !part_pool_has(&world.part_pool, thing, kind) do return false
+
+	dirty_set_mark(set, thing, part_pool_count_parts(&world.part_pool, kind))
+	return true
+}
+
+/* See is_dirty. */
+world_is_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+	set := dirty_pool_get_set(&world.dirty_pool, kind)
+	if !part_pool_has(&world.part_pool, thing, kind) do return false
+
+	return dirty_set_has(set, thing)
+}
+
+/* See iter_dirty. */
+world_iter_dirty :: proc(world: ^World($K), kind: K) -> Dirty_Iter {
+	set := dirty_pool_get_set(&world.dirty_pool, kind)
+	return dirty_iter_make(set, &world.part_pool.sets[kind])
+}
+
+/* See clear_dirty. */
+world_clear_dirty :: proc(world: ^World($K), kind: K) {
+	dirty_set_clear(dirty_pool_get_set(&world.dirty_pool, kind))
+}
+
+/* See clear_dirties. */
+world_clear_dirties :: proc(world: ^World($K)) {
+	dirty_pool_reset(&world.dirty_pool)
 }
 
 // >-------------------------------------------------------------- World Stashes
@@ -637,6 +712,7 @@ set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> rawpt
 
 	result := part_pool_set_raw(&world.part_pool, thing, kind, part)
 	archetype_pool_insert(&world.archetype_pool, thing, kind)
+	mark_written(world, thing, kind)
 
 	return result
 }
@@ -679,6 +755,12 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 			world_kill_tree_now(world, c.kind, c.thing)
 		}
 	}
+}
+
+/* Marks the thing dirty after a write of `kind`, if it is tracked. Needs the thing to have the part. */
+@(private)
+mark_written :: #force_inline proc(world: ^World($K), thing: Thing, kind: K) {
+	dirty_pool_on_write(&world.dirty_pool, thing, kind, world.part_pool.sets[kind].parts_size)
 }
 
 @(private = "file")

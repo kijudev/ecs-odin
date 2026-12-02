@@ -45,6 +45,21 @@ register_hierarchy :: world_register_hierarchy
 /* Checks whether `kind` is registered as a hierarchy. */
 is_hierarchy_registered :: world_is_hierarchy_registered
 
+/*
+Starts tracking which things had their part of `kind` written since the last `clear_dirty`. Costs
+`capacity / 8` bytes up front plus a list that grows to the most things marked between clears.
+Writes mark a thing: `set_now`, `add_now`, `write_part` and the applied `set_later`/`add_later`.
+`write_parts` marks the whole kind.
+
+Asserts:
+- `kind` is a registered part.
+- `kind` is not tracked yet.
+*/
+register_dirty :: world_register_dirty
+
+/* Checks whether `kind` is tracked as dirty. */
+is_dirty_registered :: world_is_dirty_registered
+
 // >--------------------------------------------------------------------- Things
 
 /*
@@ -183,7 +198,9 @@ get_part :: proc {
 Gets the thing's part, for writing. The query variants get it from the current thing.
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
-The pointer is valid until a part of this kind is added to or removed from any thing.
+The pointer is valid until a part of this kind is added to or removed from any thing. Marks the
+thing dirty if `kind` is tracked, see `register_dirty`. The mark happens here, writing through a
+pointer kept from earlier marks nothing.
 
 Asserts:
 - `kind` is a registered part.
@@ -217,7 +234,8 @@ get_parts :: proc {
 /*
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
-The slice is valid until a part of this kind is added to or removed from any thing.
+The slice is valid until a part of this kind is added to or removed from any thing. Marks the
+whole kind dirty if it is tracked, see `register_dirty`.
 
 Asserts:
 - `kind` is a registered part.
@@ -227,6 +245,66 @@ Asserts:
 write_parts :: proc {
 	world_write_parts,
 	stuff_write_parts,
+}
+
+/*
+Like `write_part`, but never marks the thing dirty. For systems that decide themselves what
+counts as changed: write unmarked, then `mark_dirty` what did.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff and query variants).
+- the query has a current thing that has the part (query variants only).
+*/
+write_part_unmarked :: proc {
+	world_write_part_unmarked,
+	stuff_write_part_unmarked,
+	query_write_part_unmarked,
+	hierarchy_query_write_part_unmarked,
+}
+
+/*
+Like `write_parts`, but never marks the kind dirty, see `write_part_unmarked`.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+write_parts_unmarked :: proc {
+	world_write_parts_unmarked,
+	stuff_write_parts_unmarked,
+}
+
+/*
+Like `write_part_unmarked`, but doesn't check the system's access either: the full escape hatch.
+The scheduler only orders what is declared, so an undeclared write can race with other systems
+once they run in parallel. Prefer declaring the kind, or `schedule_exclusive`.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+- the query has a current thing that has the part (query variants only).
+*/
+write_part_unchecked :: proc {
+	world_write_part_unmarked,
+	stuff_write_part_unchecked,
+	query_write_part_unchecked,
+	hierarchy_query_write_part_unchecked,
+}
+
+/*
+Like `write_parts_unmarked`, but doesn't check the system's access either, see
+`write_part_unchecked`.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+*/
+write_parts_unchecked :: proc {
+	world_write_parts_unmarked,
+	stuff_write_parts_unchecked,
 }
 
 /*
@@ -257,7 +335,7 @@ count_parts :: proc {
 
 /*
 Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
-runs `destroy` on the old part.
+runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
 
 Returns the part in the world, or nil if the thing is dead. The pointer is valid until a part of
 this kind is added to or removed from any thing.
@@ -274,7 +352,7 @@ set_now :: proc {
 
 /*
 Adds a zeroed part to the thing, or zeroes the one it has. Meant for tags, where there is no
-value to set.
+value to set. Marks the thing dirty if `kind` is tracked.
 
 Returns false if the thing is dead.
 
@@ -548,6 +626,63 @@ get_subtree :: proc {
 	world_get_subtree,
 	stuff_get_subtree,
 }
+
+// >---------------------------------------------------------------------- Dirty
+
+/*
+Marks the thing's part dirty without writing it, for changes the write procs can't see.
+
+Returns false if the thing is dead or doesn't have the part.
+
+Asserts:
+- `kind` is tracked, see `register_dirty`.
+- the system declared `kind` in its writes (stuff variant).
+*/
+mark_dirty :: proc {
+	world_mark_dirty,
+	stuff_mark_dirty,
+}
+
+/*
+Checks whether the thing's part was written since the last clear.
+
+Returns false if the thing is dead or doesn't have the part.
+
+Asserts:
+- `kind` is tracked, see `register_dirty`.
+- the system declared `kind` in its reads or writes (stuff variant).
+*/
+is_dirty :: proc {
+	world_is_dirty,
+	stuff_is_dirty,
+}
+
+/*
+Makes an iterator over the things whose part was written since the last clear, for
+`for thing in dirty_iter(&it)`. Each comes once, alive and with the part, in the order it was
+first written. If the whole kind is dirty, it walks every thing with the part instead.
+
+Asserts:
+- `kind` is tracked, see `register_dirty`.
+- the system declared `kind` in its reads or writes (stuff variant).
+*/
+iter_dirty :: proc {
+	world_iter_dirty,
+	stuff_iter_dirty,
+}
+
+/*
+Unmarks every thing of `kind`. Call it right after the last system that reads the marks: marks
+made between that system and the clear are lost. There is one set of marks per kind, so two
+readers at different rates can't both rely on it.
+
+Asserts:
+- `kind` is tracked, see `register_dirty`.
+*/
+clear_dirty :: world_clear_dirty
+
+/* Unmarks every thing of every tracked kind, see `clear_dirty`. */
+clear_dirties :: world_clear_dirties
 
 // >-------------------------------------------------------------------- Stashes
 

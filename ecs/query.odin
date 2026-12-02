@@ -109,10 +109,23 @@ query_get_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> 
 	return query_part(query, kind, T)^
 }
 
+/* See write_part_unmarked. */
+query_write_part_unmarked :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
+	stuff_assert_writes(query.stuff, kind)
+	return query_part(query, kind, T)
+}
+
+/* See write_part_unchecked. */
+query_write_part_unchecked :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
+	return query_part(query, kind, T)
+}
+
 /* See write_part. */
 query_write_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T {
 	stuff_assert_writes(query.stuff, kind)
-	return query_part(query, kind, T)
+	part := query_part(query, kind, T)
+	mark_written(query.stuff.world, query.thing, kind)
+	return part
 }
 
 // >------------------------------------------------------------ Hierarchy_Query
@@ -197,6 +210,25 @@ hierarchy_query_get_part :: #force_inline proc(
 	return base_part(&query.base, kind, T)^
 }
 
+/* See write_part_unmarked. */
+hierarchy_query_write_part_unmarked :: #force_inline proc(
+	query: ^Hierarchy_Query($K),
+	kind: K,
+	$T: typeid,
+) -> ^T {
+	stuff_assert_writes(query.stuff, kind)
+	return base_part(&query.base, kind, T)
+}
+
+/* See write_part_unchecked. */
+hierarchy_query_write_part_unchecked :: #force_inline proc(
+	query: ^Hierarchy_Query($K),
+	kind: K,
+	$T: typeid,
+) -> ^T {
+	return base_part(&query.base, kind, T)
+}
+
 /* See write_part. */
 hierarchy_query_write_part :: #force_inline proc(
 	query: ^Hierarchy_Query($K),
@@ -204,7 +236,9 @@ hierarchy_query_write_part :: #force_inline proc(
 	$T: typeid,
 ) -> ^T {
 	stuff_assert_writes(query.stuff, kind)
-	return base_part(&query.base, kind, T)
+	part := base_part(&query.base, kind, T)
+	mark_written(query.stuff.world, query.thing, kind)
+	return part
 }
 
 /* See get_parent. */

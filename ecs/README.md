@@ -135,6 +135,50 @@ thing idx, so a world pays for exactly the hierarchies it registers. `hierarchy_
 asserts the kind is registered and hands out the set, and `hierarchy_pool_remove_all` removes a
 killed thing from every set.
 
+# Dirty Tracking
+
+`Dirty_Set` tracks which things were written since the last clear. It knows nothing about kinds or
+parts. It has two layers:
+
+- **Bits**, one per thing idx, allocated up front. A thing is appended to the list only when its
+  bit goes from 0 to 1, so the list has no duplicates.
+- **The list** of `Thing`s, in the order they were first written. It grows with
+  `dynamic_allocator` to the most things marked between clears and keeps that memory. Every set bit
+  has its thing in the list, so clearing walks the list, not every bit.
+
+`all` marks the whole set without listing anyone. `write_parts` sets it, since it hands out every
+part at once, and so does a mark that makes the list as long as the kind's part count: walking
+that list is no cheaper than walking every part. Stale entries count towards that length, so this
+can over-mark, never miss.
+
+Bits are only cleared by a kill and by a clear, never by removing a part. So the list can hold dead
+things and things that lost the part since. `Dirty_Iter` skips both with one `part_set_has` check:
+a dead thing has no parts and a reused slot fails the gen check. Removing a part and adding it back
+doesn't list the thing twice, its bit is still set. When `all` is set the iterator walks the part
+set's own `things` instead. Things marked while iterating are visited too, the iterator reads the
+list by index.
+
+`Dirty_Pool($K)` keeps one set per kind registered with `register_dirty`, which has to be a part.
+Writes mark automatically: `set_now`, `add_now`, `write_part` (query variants too) and the applied
+`set_later`/`add_later`. That means "write access was requested", not "the value changed", and the
+mark happens when the pointer is handed out: writing through a pointer kept from earlier marks
+nothing. `mark_dirty` covers anything else. Reading (`is_dirty`, `iter_dirty`) needs the kind in
+`reads` and marking needs it in `writes`, like the part itself, so systems need no extra
+declarations. Clearing is world-only, with `clear_dirty` or `clear_dirties` at a sync point.
+Untracked kinds cost one bit test per write.
+
+Two escape hatches skip the marking, for systems that decide themselves what changed:
+
+- `write_part_unmarked` and `write_parts_unmarked` still check the system's access.
+- `write_part_unchecked` and `write_parts_unchecked` don't check it either. An undeclared write is
+  invisible to the scheduler, so prefer declaring the kind or `schedule_exclusive`.
+
+Limits to keep in mind:
+
+- Marks made between the last reader and the clear are lost, so clear right after the last reader.
+- There is one set of marks per kind: two readers at different rates can't both rely on it.
+- Kills and removes aren't reported, a reader only learns what is still there and changed.
+
 # Commands
 
 `Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set_Value`,
@@ -150,8 +194,8 @@ packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buf
 # World
 
 `World($K)` owns a `Thing_Pool`, a `Part_Pool(K)`, an `Archetype_Pool(K)`, a
-`Hierarchy_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a `System_Pool(K)`. `world_init`
-takes a `World_Params`, where a zero field means its default, so
+`Hierarchy_Pool(K)`, a `Dirty_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a
+`System_Pool(K)`. `world_init` takes a `World_Params`, where a zero field means its default, so
 `world_init(&world, {capacity = 1024})` is enough.
 
 Sizes come in three kinds:
@@ -258,8 +302,8 @@ honest mistakes in the declarations, which the scheduler relies on.
 # Stuff and Queries
 
 `Stuff($K)` is what a system gets. It forwards to its world, but only for things, parts,
-hierarchies and stashes: it cannot register kinds, apply commands, rebuild hierarchies or
-init/destroy/reset the world.
+hierarchies, dirty marks and stashes: it cannot register kinds, apply commands, rebuild
+hierarchies, clear dirty marks or init/destroy/reset the world.
 
 There are two query types over a shared `Query_Base` (the stuff, `include`, `exclude`, the current
 thing). Both iterate the things that have every kind of `include` and none of `exclude`, with
@@ -310,6 +354,10 @@ That is ~520 KiB for a default world with up to 8 kinds.
 - Each hierarchy: `30 × N` (16 B links, 4 B order, 2 B depth, 4 B end, 4 B position per thing).
   1.9 MiB. This is the largest fixed cost; lower `capacity` if it is too much.
 
+**Preallocated by `register_dirty`**, with `static_allocator`:
+
+- Each tracked kind: `N / 8` (one bit per thing). 8 KiB.
+
 **Grown during play**, with `dynamic_allocator`:
 
 - Command buffer: `32 × cmd_capacity + cmd_parts_capacity` at init, 12 KiB by default. Roughly
@@ -319,6 +367,8 @@ That is ~520 KiB for a default world with up to 8 kinds.
     the part. Up to 64 pages, 4 MiB, when things with every index have it.
   - Packed storage: `(4 + size_of(T)) × capacity`, where the capacity is the count rounded up to a
     power of two. While growing, the old and new arrays exist at once.
+- Dirty lists: nothing at `register_dirty`. `4 ×` the most things marked between clears, per
+  tracked kind.
 
 Example: a default world with 4 kinds, one hierarchy and a 16 B part on 1000 things takes 2.4 MiB
 static and 96 KiB dynamic (12 KiB commands, 64 KiB index page, 20 KiB packed).

@@ -6,8 +6,9 @@ import "core:fmt"
 // >-------------------------------------------------------- Constants and Types
 
 /*
-What a system gets to work with. It can touch things, parts, hierarchies and stashes, but cannot
-register kinds, apply commands, rebuild hierarchies or init/destroy/reset the world.
+What a system gets to work with. It can touch things, parts, hierarchies, dirty marks and stashes,
+but cannot register kinds, apply commands, rebuild hierarchies, clear dirty marks or
+init/destroy/reset the world.
 
 A restricted stuff checks `access`: every `_now` and read proc asserts that the kinds it touches
 are declared in its `reads` or `writes`. An unrestricted one, like the zero value or what
@@ -109,6 +110,28 @@ stuff_get_parts :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
 stuff_write_parts :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
 	stuff_assert_writes(stuff, kind)
 	return world_write_parts(stuff.world, kind, T)
+}
+
+/* See write_part_unmarked. */
+stuff_write_part_unmarked :: proc(stuff: Stuff($K), thing: Thing, kind: K, $T: typeid) -> ^T {
+	stuff_assert_writes(stuff, kind)
+	return world_write_part_unmarked(stuff.world, thing, kind, T)
+}
+
+/* See write_parts_unmarked. */
+stuff_write_parts_unmarked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
+	stuff_assert_writes(stuff, kind)
+	return world_write_parts_unmarked(stuff.world, kind, T)
+}
+
+/* See write_part_unchecked. */
+stuff_write_part_unchecked :: proc(stuff: Stuff($K), thing: Thing, kind: K, $T: typeid) -> ^T {
+	return world_write_part_unmarked(stuff.world, thing, kind, T)
+}
+
+/* See write_parts_unchecked. */
+stuff_write_parts_unchecked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> []T {
+	return world_write_parts_unmarked(stuff.world, kind, T)
 }
 
 /* See get_things. */
@@ -252,6 +275,26 @@ stuff_get_hierarchy_ends :: proc(stuff: Stuff($K), kind: K) -> []Hierarchy_Pos {
 stuff_get_subtree :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> []Thing {
 	stuff_assert_reads(stuff, kind)
 	return world_get_subtree(stuff.world, kind, thing)
+}
+
+// >---------------------------------------------------------------- Stuff Dirty
+
+/* See mark_dirty. */
+stuff_mark_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_mark_dirty(stuff.world, thing, kind)
+}
+
+/* See is_dirty. */
+stuff_is_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+	stuff_assert_reads(stuff, kind)
+	return world_is_dirty(stuff.world, thing, kind)
+}
+
+/* See iter_dirty. */
+stuff_iter_dirty :: proc(stuff: Stuff($K), kind: K) -> Dirty_Iter {
+	stuff_assert_reads(stuff, kind)
+	return world_iter_dirty(stuff.world, kind)
 }
 
 // >-------------------------------------------------------------- Stuff Stashes
