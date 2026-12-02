@@ -54,7 +54,7 @@ static_allocator_is_only_used_in_setup_and_destroy :: proc(t: ^testing.T) {
 	ecs.world_register_part(&world, .Velocity, Velocity)
 	ecs.world_register_stash(&world, .Time, Time)
 	ecs.world_register_hierarchy(&world, .Transform)
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {.Position})
+	ecs.world_schedule(&world, system_a, "system_a", {}, {.Position})
 
 	static_allocated := static_track.total_memory_allocated
 	static_frees := static_track.total_free_count
@@ -615,23 +615,41 @@ check_tag_system :: proc(stuff: Stuff) {
 }
 
 @(test)
-run_goes_through_stages_in_order :: proc(t: ^testing.T) {
+barrier_orders_unrelated_systems :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	// Scheduled out of stage order on purpose.
-	ecs.world_schedule(&world, system_c, "system_c", .Render, {}, {})
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {.Position})
-	ecs.world_schedule(&world, system_b, "system_b", .Update, {.Position}, {})
+	// Without the barrier b would run first, nothing else orders them.
+	ecs.world_schedule(&world, system_a, "system_a", {}, {.Position})
+	ecs.world_schedule_barrier(&world, "barrier")
+	ecs.world_schedule(&world, system_b, "system_b", {}, {.Velocity})
 	testing.expect_value(t, ecs.world_count_systems(&world), 3)
 
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
+	testing.expect_value(t, len(system_log), 2)
+	testing.expect(t, system_log_index(0) < system_log_index(1), "a before b")
+}
+
+@(test)
+exclusive_system_runs_alone :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	// c declares nothing itself, only being exclusive orders it between a and b.
+	ecs.world_schedule(&world, system_a, "system_a", {}, {.Position})
+	ecs.world_schedule_exclusive(&world, system_c, "system_c")
+	ecs.world_schedule(&world, system_b, "system_b", {}, {.Velocity})
+
+	clear(&system_log)
+	ecs.world_run_sync(&world)
+
 	testing.expect_value(t, len(system_log), 3)
-	testing.expect(t, system_log_index(0) < system_log_index(1))
-	testing.expect(t, system_log_index(1) < system_log_index(2))
+	testing.expect(t, system_log_index(0) < system_log_index(2), "a before c")
+	testing.expect(t, system_log_index(2) < system_log_index(1), "c before b")
 }
 
 @(test)
@@ -642,30 +660,14 @@ run_orders_systems_on_stashes :: proc(t: ^testing.T) {
 	ecs.world_register_stash(&world, .Time, Time)
 
 	// Without a conflict b would run first, the stash kind is the only thing ordering them.
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {.Time})
-	ecs.world_schedule(&world, system_b, "system_b", .Update, {.Time}, {})
+	ecs.world_schedule(&world, system_a, "system_a", {}, {.Time})
+	ecs.world_schedule(&world, system_b, "system_b", {.Time}, {})
 
 	clear(&system_log)
-	ecs.world_run_stage_sync(&world, .Update)
+	ecs.world_run_sync(&world)
 
 	testing.expect_value(t, len(system_log), 2)
 	testing.expect(t, system_log_index(0) < system_log_index(1), "a before b")
-}
-
-@(test)
-run_stage_runs_only_that_stage :: proc(t: ^testing.T) {
-	world: World
-	make_world(&world)
-	defer ecs.world_destroy(&world)
-
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {})
-	ecs.world_schedule(&world, system_b, "system_b", .Render, {}, {})
-
-	clear(&system_log)
-	ecs.world_run_stage_sync(&world, .Render)
-
-	testing.expect_value(t, len(system_log), 1)
-	testing.expect_value(t, system_log_count(1), 1)
 }
 
 @(test)
@@ -675,18 +677,16 @@ run_leaves_cmds_for_apply :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	system_target = ecs.world_spawn(&world)
-	ecs.world_schedule(&world, tag_later_system, "tag_later_system", .Update, {}, {.Tag})
-	ecs.world_schedule(&world, check_tag_system, "check_tag_system", .Update, {.Tag}, {})
-	ecs.world_schedule(&world, check_tag_system, "check_tag_system", .Render, {.Tag}, {})
+	ecs.world_schedule(&world, tag_later_system, "tag_later_system", {}, {.Tag})
+	ecs.world_schedule(&world, check_tag_system, "check_tag_system", {.Tag}, {})
 
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
-	// Not applied within Update nor between the stages, only by the explicit apply.
-	testing.expect_value(t, len(system_log), 3)
+	// Not applied during the run, only by the explicit apply.
+	testing.expect_value(t, len(system_log), 2)
 	testing.expect_value(t, system_log_count(10), 1)
-	testing.expect_value(t, system_log_count(11), 0)
-	testing.expect_value(t, system_log_count(12), 2)
+	testing.expect_value(t, system_log_count(12), 1)
 	testing.expect_value(t, ecs.world_count_cmds(&world), 1)
 	testing.expect(t, !ecs.world_has(&world, system_target, .Tag))
 
@@ -696,15 +696,39 @@ run_leaves_cmds_for_apply :: proc(t: ^testing.T) {
 }
 
 @(test)
+apply_system_flushes_mid_run :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	system_target = ecs.world_spawn(&world)
+	ecs.world_schedule(&world, tag_later_system, "tag_later_system", {}, {.Tag})
+	ecs.world_schedule_apply(&world, "apply")
+	ecs.world_schedule(&world, check_tag_system, "check_tag_system", {.Tag}, {})
+	ecs.world_schedule(&world, tag_later_system, "tag_later_system", {}, {.Tag})
+
+	clear(&system_log)
+	ecs.world_run_sync(&world)
+
+	// The check sees the tag, the command recorded after the apply waits for the next one.
+	if testing.expect_value(t, len(system_log), 3) {
+		testing.expect_value(t, system_log[0], 10)
+		testing.expect_value(t, system_log[1], 11)
+		testing.expect_value(t, system_log[2], 10)
+	}
+	testing.expect_value(t, ecs.world_count_cmds(&world), 1)
+}
+
+@(test)
 schedule_after_run_rebuilds_the_graph :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {.Position})
+	ecs.world_schedule(&world, system_a, "system_a", {}, {.Position})
 	ecs.world_run_sync(&world)
 
-	ecs.world_schedule(&world, system_b, "system_b", .Update, {.Position}, {})
+	ecs.world_schedule(&world, system_b, "system_b", {.Position}, {})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
@@ -718,7 +742,7 @@ reset_keeps_scheduled_systems :: proc(t: ^testing.T) {
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	ecs.world_schedule(&world, system_a, "system_a", .Update, {}, {})
+	ecs.world_schedule(&world, system_a, "system_a", {}, {})
 	ecs.world_reset(&world)
 	testing.expect_value(t, ecs.world_count_systems(&world), 1)
 
@@ -1198,7 +1222,6 @@ run_orders_systems_on_hierarchies :: proc(t: ^testing.T) {
 		&world,
 		hierarchy_order_system_a,
 		"hierarchy_order_system_a",
-		.Update,
 		{},
 		{.Transform},
 	)
@@ -1206,13 +1229,12 @@ run_orders_systems_on_hierarchies :: proc(t: ^testing.T) {
 		&world,
 		hierarchy_order_system_b,
 		"hierarchy_order_system_b",
-		.Update,
 		{.Transform},
 		{},
 	)
 
 	clear(&system_log)
-	ecs.world_run_stage_sync(&world, .Update)
+	ecs.world_run_sync(&world)
 
 	if testing.expect_value(t, len(system_log), 2) {
 		testing.expect_value(t, system_log[0], 30)
@@ -1246,7 +1268,7 @@ hierarchy_system :: proc(stuff: Stuff) {
 	roots := ecs.iter_roots(stuff, .Transform)
 	for _ in ecs.hierarchy_children_iter(&roots) do append(&system_log, 24)
 
-	// Reads the order of the rebuild before the stage.
+	// Reads the order of the rebuild before the run.
 	if ecs.is_ancestor(stuff, .Transform, b, c) do append(&system_log, 25)
 	if len(ecs.get_hierarchy_order(stuff, .Transform)) == 2 do append(&system_log, 26)
 	if len(ecs.get_hierarchy_depths(stuff, .Transform)) == 2 do append(&system_log, 27)
@@ -1265,7 +1287,7 @@ systems_reach_the_hierarchy_through_stuff :: proc(t: ^testing.T) {
 	ecs.attach_now(&world, .Transform, c, b)
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
-	ecs.world_schedule(&world, hierarchy_system, "hierarchy_system", .Update, {}, {.Transform})
+	ecs.world_schedule(&world, hierarchy_system, "hierarchy_system", {}, {.Transform})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 

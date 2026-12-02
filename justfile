@@ -20,8 +20,8 @@ check:
     odin check tests -no-entry-point
 
 # Like check, plus vet and strict style: unused imports and variables, shadowing, formatting rules.
+# Vets ecs through the tests: alone, its generic procs are never instantiated, so fmt looks unused.
 vet:
-    odin check ecs -no-entry-point -vet -strict-style
     odin check tests -no-entry-point -vet -strict-style
 
 # Run every test.
@@ -30,7 +30,7 @@ test *args: _dir
 
 # Run the tests with these comma-separated names, e.g. `just test-only query_each,world_spawn`.
 test-only names: _dir
-    odin test tests -debug -out:build/tests -define:ODIN_TEST_NAMES={{ replace_regex(names, '([^,]+)', 'tests.$1') }}
+    odin test tests -debug -out:build/tests -define:ODIN_TEST_NAMES={{ replace_regex(names, '([^,]+)', 'ecs_tests.$1') }}
 
 # Format every Odin file in place.
 fmt:

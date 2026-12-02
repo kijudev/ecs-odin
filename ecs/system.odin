@@ -16,31 +16,28 @@ Access :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	writes: bit_set[K],
 }
 
-/* A scheduled system, with its access and the stage it runs in. */
-System_Info :: struct($K: typeid, $S: typeid) where intrinsics.type_is_enum(K),
-	intrinsics.type_is_enum(S) {
-	system:       proc(stuff: Stuff(K, S)),
+/* A scheduled system, with its access. */
+System_Info :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+	system:       proc(stuff: Stuff(K)),
 	using access: Access(K),
-	stage:        S,
 }
 
 /*
-Holds the systems of each stage in schedule order, plus a dependency graph per stage that decides
-the order they run in. Every stage has room for `capacity` systems, allocated up front.
+Holds the systems in schedule order, plus the dependency graph that decides the order they run
+in. It has room for `capacity` systems, allocated up front.
 */
-System_Pool :: struct($K: typeid, $S: typeid) where intrinsics.type_is_enum(K),
-	intrinsics.type_is_enum(S) {
-	systems:   [S][]System_Info(K, S),
-	counts:    [S]int,
-	graphs:    [S]System_Graph,
+System_Pool :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+	systems:   []System_Info(K),
+	count:     int,
+	graph:     System_Graph,
 	capacity:  int,
 	allocator: mem.Allocator,
 }
 
 /*
-The dependencies between the systems of one stage. A system depends on every earlier system it
+The dependencies between the scheduled systems. A system depends on every earlier system it
 conflicts with: `adj_matrix[i * capacity + j]` means `j` waits for `i`. `pending_count` counts
-down while the stage runs, and `ready` holds the systems whose turn has come.
+down during a run, and `ready` holds the systems whose turn has come.
 */
 System_Graph :: struct {
 	adj_matrix:       []bool,
@@ -55,141 +52,116 @@ System_Graph :: struct {
 // >---------------------------------------------------------------- System_Info
 
 /* Checks whether the systems conflict: one writes a kind the other reads or writes. */
-system_info_conflicts :: proc(a, b: ^System_Info($K, $S)) -> bool {
+system_info_conflicts :: proc(a, b: ^System_Info($K)) -> bool {
 	return a.writes & b.writes != {} || a.writes & b.reads != {} || a.reads & b.writes != {}
 }
 
 // >---------------------------------------------------------------- System_Pool
 
 /*
-Initializes the pool with room for `capacity` systems and their graph in every stage, allocated
-up front with `allocator`.
+Initializes the pool with room for `capacity` systems and their graph, allocated up front with
+`allocator`.
 
 Asserts:
 - `capacity` is greater than 0.
 */
 system_pool_init :: proc(
-	pool: ^System_Pool($K, $S),
+	pool: ^System_Pool($K),
 	capacity: int = SYSTEM_POOL_DEFAULT_CAPACITY,
 	allocator: mem.Allocator = context.allocator,
 ) {
 	fmt.assertf(capacity > 0, "System pool capacity has to be greater than 0, got %v.", capacity)
 
-	pool^ = System_Pool(K, S) {
+	systems, err := make([]System_Info(K), capacity, allocator)
+	if err != nil do panic("Failed to allocate memory for system pool.")
+
+	pool^ = System_Pool(K) {
+		systems   = systems,
 		capacity  = capacity,
 		allocator = allocator,
 	}
-
-	for stage in S {
-		systems, err := make([]System_Info(K, S), capacity, allocator)
-		if err != nil do fmt.panicf("Failed to allocate memory for system pool for stage %v.", stage)
-
-		pool.systems[stage] = systems
-		system_graph_init(&pool.graphs[stage], capacity, allocator)
-	}
+	system_graph_init(&pool.graph, capacity, allocator)
 }
 
 /* Frees the pool with the allocator it was initialized with and zeroes it. */
-system_pool_destroy :: proc(pool: ^System_Pool($K, $S)) {
-	for stage in S {
-		delete(pool.systems[stage], pool.allocator)
-		system_graph_destroy(&pool.graphs[stage])
-	}
-
-	pool^ = System_Pool(K, S){}
+system_pool_destroy :: proc(pool: ^System_Pool($K)) {
+	delete(pool.systems, pool.allocator)
+	system_graph_destroy(&pool.graph)
+	pool^ = System_Pool(K){}
 }
 
-/* Unschedules every system and clears every graph. */
-system_pool_reset :: proc(pool: ^System_Pool($K, $S)) {
-	for stage in S {
-		pool.counts[stage] = 0
-		system_graph_reset(&pool.graphs[stage])
-	}
+/* Unschedules every system and clears the graph. */
+system_pool_reset :: proc(pool: ^System_Pool($K)) {
+	pool.count = 0
+	system_graph_reset(&pool.graph)
 }
 
 /*
-Schedules the system in `stage` under `name`, declaring the kinds it reads and writes. Of two conflicting
-systems, the one scheduled first runs first. The stage's graph is stale until
-`system_pool_build_graphs`.
+Schedules the system under `name`, declaring the kinds it reads and writes. Of two conflicting
+systems, the one scheduled first runs first. The graph is stale until `system_pool_build_graph`.
 
 Asserts:
 - `system` is not nil.
 - `name` is not empty.
-- the stage has fewer systems than the pool capacity.
+- the pool has fewer systems than its capacity.
 */
 system_pool_schedule :: proc(
-	pool: ^System_Pool($K, $S),
-	system: proc(stuff: Stuff(K, S)),
+	pool: ^System_Pool($K),
+	system: proc(stuff: Stuff(K)),
 	name: string,
-	stage: S,
 	reads: bit_set[K],
 	writes: bit_set[K],
 ) {
 	assert(system != nil, "Cannot schedule a nil system.")
 	assert(name != "", "Cannot schedule a system without a name.")
-	fmt.assertf(
-		pool.counts[stage] < pool.capacity,
-		"Cannot schedule more than %v systems in stage %v.",
-		pool.capacity,
-		stage,
-	)
+	fmt.assertf(pool.count < pool.capacity, "Cannot schedule more than %v systems.", pool.capacity)
 
-	pool.systems[stage][pool.counts[stage]] = System_Info(K, S) {
+	pool.systems[pool.count] = System_Info(K) {
 		system = system,
 		access = Access(K){name = name, reads = reads, writes = writes},
-		stage = stage,
 	}
-	pool.counts[stage] += 1
+	pool.count += 1
 }
 
-/* Counts the systems scheduled in every stage. */
-system_pool_count_systems :: proc(pool: ^System_Pool($K, $S)) -> int {
-	count := 0
-	for stage in S do count += pool.counts[stage]
-	return count
+/* Counts the scheduled systems. */
+system_pool_count_systems :: proc(pool: ^System_Pool($K)) -> int {
+	return pool.count
 }
 
 /*
-Gets the systems scheduled in the stage, in schedule order.
+Gets the scheduled systems, in schedule order.
 
 The slice is valid until the pool is destroyed. Scheduling and resetting change its contents.
 */
-system_pool_get_systems :: proc(pool: ^System_Pool($K, $S), stage: S) -> []System_Info(K, S) {
-	return pool.systems[stage][:pool.counts[stage]]
+system_pool_get_systems :: proc(pool: ^System_Pool($K)) -> []System_Info(K) {
+	return pool.systems[:pool.count]
 }
 
 /*
-Builds the dependency graph of every stage from its scheduled systems. Call it after scheduling
-and before running.
+Builds the dependency graph from the scheduled systems. Call it after scheduling and before
+running.
 */
-system_pool_build_graphs :: proc(pool: ^System_Pool($K, $S)) {
-	for stage in S {
-		system_graph_build(&pool.graphs[stage], system_pool_get_systems(pool, stage))
-	}
+system_pool_build_graph :: proc(pool: ^System_Pool($K)) {
+	system_graph_build(&pool.graph, system_pool_get_systems(pool))
 }
 
 /*
-Runs every system of the stage once on this thread. A system runs only after every earlier
-system it conflicts with, and gets a stuff for the world of `stuff`, limited to its access.
+Runs every system once on this thread. A system runs only after every earlier system it
+conflicts with, and gets a stuff for the world of `stuff`, limited to its access.
 
 Returns the number of systems that ran.
 
 Asserts:
-- the stage's graph was built after its systems last changed.
+- the graph was built after the systems last changed.
 */
-system_pool_run_stage_sync :: proc(
-	pool: ^System_Pool($K, $S),
-	stage: S,
-	stuff: Stuff(K, S),
-) -> int {
-	graph := &pool.graphs[stage]
-	systems := system_pool_get_systems(pool, stage)
+system_pool_run_sync :: proc(pool: ^System_Pool($K), stuff: Stuff(K)) -> int {
+	graph := &pool.graph
+	systems := system_pool_get_systems(pool)
 
 	n := len(systems)
 	fmt.assertf(
 		graph.system_count == n,
-		"System graph for stage %v is stale, it was built for %v systems but there are %v.",
-		stage,
+		"System graph is stale, it was built for %v systems but there are %v.",
 		graph.system_count,
 		n,
 	)
@@ -216,7 +188,7 @@ system_pool_run_stage_sync :: proc(
 		}
 	}
 
-	fmt.assertf(ran == n, "Not all systems ran in stage %v. Ran %v out of %v.", stage, ran, n)
+	fmt.assertf(ran == n, "Not all systems ran. Ran %v out of %v.", ran, n)
 	system_graph_refresh(graph)
 
 	return ran
@@ -270,13 +242,13 @@ system_graph_destroy :: proc(graph: ^System_Graph) {
 }
 
 /*
-Builds the graph from the systems of one stage, in schedule order. Each system depends on every
+Builds the graph from the systems, in schedule order. Each system depends on every
 earlier one it conflicts with.
 
 Asserts:
 - there are no more systems than the graph capacity.
 */
-system_graph_build :: proc(graph: ^System_Graph, systems: []System_Info($K, $S)) {
+system_graph_build :: proc(graph: ^System_Graph, systems: []System_Info($K)) {
 	n := len(systems)
 	fmt.assertf(
 		n <= graph.capacity,
@@ -308,7 +280,7 @@ system_graph_reset :: proc(graph: ^System_Graph) {
 	graph.system_count = 0
 }
 
-/* Resets the pending counts so the stage can run again. */
+/* Resets the pending counts so the systems can run again. */
 system_graph_refresh :: proc(graph: ^System_Graph) {
 	copy(graph.pending_count, graph.dependency_count)
 }

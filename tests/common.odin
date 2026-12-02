@@ -75,11 +75,6 @@ count_destroyed_gravity :: proc(stash: rawptr) {
 
 // >-------------------------------------------------------------------- Systems
 
-Stage :: enum {
-	Update,
-	Render,
-}
-
 @(thread_local)
 system_log: [dynamic; 64]int
 
@@ -104,10 +99,10 @@ system_log_count :: proc(id: int) -> int {
 
 Part_Pool :: ecs.Part_Pool(Kind)
 Cmd_Buffer :: ecs.Cmd_Buffer(Kind)
-World :: ecs.World(Kind, Stage)
-System_Pool :: ecs.System_Pool(Kind, Stage)
-System :: ecs.System_Info(Kind, Stage)
-Stuff :: ecs.Stuff(Kind, Stage)
+World :: ecs.World(Kind)
+System_Pool :: ecs.System_Pool(Kind)
+System :: ecs.System_Info(Kind)
+Stuff :: ecs.Stuff(Kind)
 
 // >-------------------------------------------------------------------- Helpers
 

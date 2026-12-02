@@ -46,16 +46,10 @@ Gravity :: struct {
 	y: f32,
 }
 
-// >--------------------------------------------------------------------- Stages
+// >------------------------------------------------------------------- Typedefs
 
-Stage :: enum {
-	PreUpdate,
-	Update,
-	PostUpdate,
-}
-
-World :: ecs.World(Kind, Stage)
-Stuff :: ecs.Stuff(Kind, Stage)
+World :: ecs.World(Kind)
+Stuff :: ecs.Stuff(Kind)
 
 // >----------------------------------------------------------------------- Main
 
@@ -67,12 +61,7 @@ main :: proc() {
 	setup(&world)
 	seed(&world)
 
-	for _ in 0 ..< 5 {
-		for stage in Stage {
-			ecs.world_run_stage_sync(&world, stage)
-			ecs.world_apply(&world)
-		}
-	}
+	for _ in 0 ..< 5 do ecs.world_run_sync(&world)
 }
 
 setup :: proc(w: ^World) {
@@ -86,21 +75,17 @@ setup :: proc(w: ^World) {
 	ecs.write_stash(w, .Time, Time).delta = 0.5
 	ecs.write_stash(w, .Gravity, Gravity).y = -10
 
-	ecs.world_schedule(w, system_tick, "system_tick", .PreUpdate, {}, {.Time})
+	ecs.world_schedule(w, system_tick, "system_tick", {}, {.Time})
+	ecs.world_schedule_apply(w, "apply_tick")
 
-	ecs.world_schedule(w, system_fall, "system_fall", .Update, {.Time, .Gravity}, {.Velocity})
-	ecs.world_schedule(w, system_move, "system_move", .Update, {.Time, .Velocity}, {.Position})
-	ecs.world_schedule(w, system_poison, "system_poison", .Update, {.Poisoned}, {.Health})
+	ecs.world_schedule(w, system_fall, "system_fall", {.Time, .Gravity}, {.Velocity})
+	ecs.world_schedule(w, system_move, "system_move", {.Time, .Velocity}, {.Position})
+	ecs.world_schedule(w, system_poison, "system_poison", {.Poisoned}, {.Health})
+	ecs.world_schedule_apply(w, "apply_update")
 
-	ecs.world_schedule(w, system_reap, "system_reap", .PostUpdate, {.Health}, {})
-	ecs.world_schedule(
-		w,
-		system_report,
-		"system_report",
-		.PostUpdate,
-		{.Time, .Position, .Health},
-		{},
-	)
+	ecs.world_schedule(w, system_reap, "system_reap", {.Health}, {})
+	ecs.world_schedule(w, system_report, "system_report", {.Time, .Position, .Health}, {})
+	ecs.world_schedule_apply(w, "apply_frame")
 }
 
 seed :: proc(w: ^World) {

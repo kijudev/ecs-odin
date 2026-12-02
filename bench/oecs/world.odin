@@ -13,12 +13,8 @@ Kind :: enum {
 	Transform,
 }
 
-Stage :: enum {
-	Update,
-}
-
-World :: ecs.World(Kind, Stage)
-Stuff :: ecs.Stuff(Kind, Stage)
+World :: ecs.World(Kind)
+Stuff :: ecs.Stuff(Kind)
 Thing :: ecs.Thing
 
 Part :: struct {

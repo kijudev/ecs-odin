@@ -149,16 +149,16 @@ packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buf
 
 # World
 
-`World($K, $S)` owns a `Thing_Pool`, a `Part_Pool(K)`, an `Archetype_Pool(K)`, a
-`Hierarchy_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a `System_Pool(K, S)`. `S` is the
-enum of system stages. `world_init` takes a `World_Params`, where a zero field means its default,
-so `world_init(&world, {capacity = 1024})` is enough.
+`World($K)` owns a `Thing_Pool`, a `Part_Pool(K)`, an `Archetype_Pool(K)`, a
+`Hierarchy_Pool(K)`, a `Cmd_Buffer(K)`, a `Stash_Pool(K)` and a `System_Pool(K)`. `world_init`
+takes a `World_Params`, where a zero field means its default, so
+`world_init(&world, {capacity = 1024})` is enough.
 
 Sizes come in three kinds:
 
 - **Compile-time constants** are format limits: handle bit widths, the `u32` offsets of the command
   buffer, the page table of a part set. They aren't meant to be tuned.
-- **Capacities set at init** are what a game tunes: things, stash bytes, systems per stage. They are
+- **Capacities set at init** are what a game tunes: things, stash bytes, systems. They are
   allocated during setup with `static_allocator` (in `world_init`, and in `register_hierarchy` for
   each hierarchy's set), never move and are freed in `world_destroy`, so an arena fits.
 - **Growing storage** is what scales with play: part sets and the command buffer. It uses
@@ -199,15 +199,22 @@ buffer twice hands the same memory to two parts.
 
 `spawn` has no `_later` variant: the thing is needed right away to record commands for it.
 
-Systems are `proc(stuff: Stuff(K, S))`, scheduled with `world_schedule` into a stage with the
-kinds they read and write. Stash kinds go into `reads` and `writes` like part kinds, so two systems
-touching the same stash are ordered the same way as two touching the same part. Nothing checks that
-a system only touches what it declared. `world_run_stage_sync` runs one stage and
-`world_run_sync` runs every stage in the order of `S`. Neither applies commands: the main loop is
-the caller's, and it decides where the sync points go, with `world_apply` for commands and
-`world_rebuild_hierarchy` or `world_rebuild_hierarchies` for the hierarchy orders. The stage graph
-is rebuilt on the next run whenever systems were scheduled since the last build. Everything runs
-on one thread for now. `world_reset` keeps the scheduled systems.
+Systems are `proc(stuff: Stuff(K))`, scheduled with `world_schedule` with the kinds they read and
+write. Stash kinds go into `reads` and `writes` like part kinds, so two systems touching the same
+stash are ordered the same way as two touching the same part. Conflicting systems run in schedule
+order. `world_run_sync` runs every system once, rebuilding the graph first if systems were
+scheduled since the last run. Everything runs on one thread for now. `world_reset` keeps the
+scheduled systems.
+
+Sync points are systems that write every kind, so they run alone between
+what was scheduled before and after them:
+
+- `world_schedule_barrier` only orders.
+- `world_schedule_apply` also applies the commands recorded so far, so later systems see them.
+- `world_schedule_exclusive` takes any system. Use it for systems that reach into `stuff.world`,
+  e.g. to rebuild hierarchies; the scheduler only orders what is declared.
+
+Commands not applied by an apply system wait for the next one, or for `world_apply`.
 
 A hierarchy kind goes into `reads` and `writes` like a part or stash kind. Only `attach_now`,
 `detach_now` and the kills write a hierarchy, and only the link reads (`get_parent`,
@@ -229,7 +236,7 @@ hierarchy reads, `query_make`, `hierarchy_query_make`) need the kind in `reads` 
 "System move writes Position without declaring it in writes."
 
 The `_later` procs need no declaration. They only record into the command buffer, which is
-applied at a sync point outside the stage, so they can't race with another system. That makes
+applied at a sync point, so they can't race with another system. That makes
 `_now` calls barriers and `_later` calls free.
 
 `kill_now` and `kill_tree_now` touch whatever the thing has, so they check that footprint at
@@ -250,7 +257,7 @@ honest mistakes in the declarations, which the scheduler relies on.
 
 # Stuff and Queries
 
-`Stuff($K, $S)` is what a system gets. It forwards to its world, but only for things, parts,
+`Stuff($K)` is what a system gets. It forwards to its world, but only for things, parts,
 hierarchies and stashes: it cannot register kinds, apply commands, rebuild hierarchies or
 init/destroy/reset the world.
 
@@ -260,12 +267,12 @@ thing). Both iterate the things that have every kind of `include` and none of `e
 share a kind with `exclude`. `query.thing` is the current thing (nil once iteration ends), and
 `has`, `get_part`, `write_part` and `get_thing` take either type.
 
-`Query($K, $S)`, from `query_make`, walks the smallest part set of `include`, picked in
+`Query($K)`, from `query_make`, walks the smallest part set of `include`, picked in
 `query_make` and again in `query_refresh`, which also starts the iteration over. The part of that
 set is read straight at its dense index, and when `include` is that one kind and `exclude` is
 empty, no archetype is checked at all.
 
-`Hierarchy_Query($K, $S)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
+`Hierarchy_Query($K)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
 order of a hierarchy instead, so a parent always comes before its children, which is what
 propagating values down a tree needs. A thing in the hierarchy without the parts is skipped while
 its children are still visited, and a thing outside the hierarchy is never visited. The order is

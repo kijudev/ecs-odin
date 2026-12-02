@@ -166,7 +166,7 @@ system :: proc(s: ^Sampler, n: int) -> f64 {
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
 	update :: proc(stuff: Stuff) {query(stuff, {.A, .B})}
-	ecs.world_schedule(&w, update, "update", .Update, {.B}, {.A})
+	ecs.world_schedule(&w, update, "update", {.B}, {.A})
 
 	for repeated(s, n) do ecs.world_run_sync(&w)
 

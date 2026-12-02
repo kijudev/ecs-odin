@@ -6,7 +6,7 @@ import "core:testing"
 
 import ecs "../ecs"
 
-Query :: ecs.Query(Kind, Stage)
+Query :: ecs.Query(Kind)
 
 // Health is left unregistered on purpose.
 @(private = "file")
@@ -280,7 +280,7 @@ build_tree :: proc(world: ^World) -> (a, b, c, d, e, f, g: ecs.Thing) {
 @(private = "file")
 expect_collected :: proc(
 	t: ^testing.T,
-	query: ^ecs.Hierarchy_Query(Kind, Stage),
+	query: ^ecs.Hierarchy_Query(Kind),
 	want: []ecs.Thing,
 	loc := #caller_location,
 ) {

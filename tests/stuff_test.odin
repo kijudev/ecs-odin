@@ -194,7 +194,6 @@ access_declared_system_reaches_everything :: proc(t: ^testing.T) {
 		&world,
 		access_everything_system,
 		"access_everything_system",
-		.Update,
 		{},
 		{.Position, .Velocity, .Tag, .Transform, .Time},
 	)
@@ -230,7 +229,6 @@ access_reads_only_system_reads :: proc(t: ^testing.T) {
 		&world,
 		access_reads_system,
 		"access_reads_system",
-		.Update,
 		{.Position, .Time, .Transform},
 		{},
 	)
@@ -260,7 +258,7 @@ access_later_procs_need_no_declaration :: proc(t: ^testing.T) {
 	make_access_world(&world)
 	defer ecs.world_destroy(&world)
 
-	ecs.world_schedule(&world, access_later_system, "access_later_system", .Update, {}, {})
+	ecs.world_schedule(&world, access_later_system, "access_later_system", {}, {})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
@@ -352,7 +350,7 @@ access_get_part_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(&world, access_get_part_undeclared_system, "sys", .Update, {.Velocity}, {})
+	ecs.world_schedule(&world, access_get_part_undeclared_system, "sys", {.Velocity}, {})
 
 	testing.expect_assert_message(t, "System sys reads Position without declaring it.")
 	ecs.world_run_sync(&world)
@@ -376,7 +374,7 @@ access_get_stash_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(&world, access_get_stash_undeclared_system, "sys", .Update, {}, {.Position})
+	ecs.world_schedule(&world, access_get_stash_undeclared_system, "sys", {}, {.Position})
 
 	testing.expect_assert_message(t, "System sys reads Time without declaring it.")
 	ecs.world_run_sync(&world)
@@ -404,7 +402,6 @@ access_hierarchy_link_read_undeclared_asserts :: proc(t: ^testing.T) {
 		&world,
 		access_hierarchy_link_read_undeclared_system,
 		"sys",
-		.Update,
 		{.Position},
 		{},
 	)
@@ -431,14 +428,7 @@ access_hierarchy_order_read_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_hierarchy_order_read_undeclared_system,
-		"sys",
-		.Update,
-		{},
-		{},
-	)
+	ecs.world_schedule(&world, access_hierarchy_order_read_undeclared_system, "sys", {}, {})
 
 	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
 	ecs.world_run_sync(&world)
@@ -462,7 +452,7 @@ access_write_part_only_read_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(&world, access_write_part_only_read_system, "sys", .Update, {.Position}, {})
+	ecs.world_schedule(&world, access_write_part_only_read_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
 	ecs.world_run_sync(&world)
@@ -486,7 +476,7 @@ access_write_stash_only_read_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(&world, access_write_stash_only_read_system, "sys", .Update, {.Time}, {})
+	ecs.world_schedule(&world, access_write_stash_only_read_system, "sys", {.Time}, {})
 
 	testing.expect_assert_message(t, "System sys writes Time without declaring it in writes.")
 	ecs.world_run_sync(&world)
@@ -510,14 +500,7 @@ access_set_now_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_set_now_undeclared_system,
-		"sys",
-		.Update,
-		{.Velocity},
-		{.Position},
-	)
+	ecs.world_schedule(&world, access_set_now_undeclared_system, "sys", {.Velocity}, {.Position})
 
 	testing.expect_assert_message(t, "System sys writes Velocity without declaring it in writes.")
 	ecs.world_run_sync(&world)
@@ -541,14 +524,7 @@ access_attach_now_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_attach_now_undeclared_system,
-		"sys",
-		.Update,
-		{.Transform},
-		{},
-	)
+	ecs.world_schedule(&world, access_attach_now_undeclared_system, "sys", {.Transform}, {})
 
 	testing.expect_assert_message(t, "System sys writes Transform without declaring it in writes.")
 	ecs.world_run_sync(&world)
@@ -572,14 +548,7 @@ access_query_include_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_query_include_undeclared_system,
-		"sys",
-		.Update,
-		{.Position},
-		{},
-	)
+	ecs.world_schedule(&world, access_query_include_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Velocity without declaring it.")
 	ecs.world_run_sync(&world)
@@ -603,14 +572,7 @@ access_query_exclude_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_query_exclude_undeclared_system,
-		"sys",
-		.Update,
-		{.Position},
-		{},
-	)
+	ecs.world_schedule(&world, access_query_exclude_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Tag without declaring it.")
 	ecs.world_run_sync(&world)
@@ -634,14 +596,7 @@ access_query_hierarchy_undeclared_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_query_hierarchy_undeclared_system,
-		"sys",
-		.Update,
-		{.Position},
-		{},
-	)
+	ecs.world_schedule(&world, access_query_hierarchy_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
 	ecs.world_run_sync(&world)
@@ -666,14 +621,7 @@ access_query_write_part_only_read_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_query_write_part_only_read_system,
-		"sys",
-		.Update,
-		{.Position},
-		{},
-	)
+	ecs.world_schedule(&world, access_query_write_part_only_read_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
 	ecs.world_run_sync(&world)
@@ -701,7 +649,6 @@ access_kill_now_undeclared_part_asserts :: proc(t: ^testing.T) {
 		&world,
 		access_kill_now_undeclared_part_system,
 		"sys",
-		.Update,
 		{},
 		{.Position, .Transform},
 	)
@@ -735,7 +682,6 @@ access_kill_now_undeclared_hierarchy_asserts :: proc(t: ^testing.T) {
 		&world,
 		access_kill_now_undeclared_hierarchy_system,
 		"sys",
-		.Update,
 		{},
 		{.Position, .Velocity},
 	)
@@ -769,7 +715,6 @@ access_kill_tree_now_undeclared_descendant_asserts :: proc(t: ^testing.T) {
 		&world,
 		access_kill_tree_now_undeclared_descendant_system,
 		"sys",
-		.Update,
 		{},
 		{.Position, .Velocity, .Transform},
 	)
