@@ -25,7 +25,6 @@ thing_pool_destroy_zeroes_pool :: proc(t: ^testing.T) {
 	ecs.thing_pool_spawn(&pool)
 	ecs.thing_pool_destroy(&pool)
 
-	testing.expect_value(t, len(pool.slots), 0)
 	testing.expect(t, pool.slots == nil)
 	testing.expect(t, pool.free == nil)
 }
@@ -114,31 +113,17 @@ thing_pool_spawn_returns_distinct_things :: proc(t: ^testing.T) {
 }
 
 @(test)
-thing_pool_spawn_fills_pool_to_capacity :: proc(t: ^testing.T) {
+thing_pool_spawn_returns_nil_when_full :: proc(t: ^testing.T) {
 	pool: ecs.Thing_Pool
 	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&pool)
 
 	// Slot 0 is reserved for THING_NIL.
 	usable := len(pool.slots) - 1
-	for _ in 0 ..< usable {
-		thing := ecs.thing_pool_spawn(&pool)
-		testing.expect(t, ecs.thing_pool_is_alive(&pool, thing))
-	}
-
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), usable)
-}
-
-@(test)
-thing_pool_spawn_returns_nil_when_full :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	usable := len(pool.slots) - 1
 	last: ecs.Thing
 	for _ in 0 ..< usable {
 		last = ecs.thing_pool_spawn(&pool)
+		testing.expect(t, ecs.thing_pool_is_alive(&pool, last))
 	}
 
 	testing.expect_value(t, ecs.thing_pool_spawn(&pool), ecs.THING_NIL)
@@ -197,7 +182,7 @@ thing_pool_kill_leaves_other_things_alive :: proc(t: ^testing.T) {
 }
 
 @(test)
-thing_pool_poke_rejects_out_of_range_idx :: proc(t: ^testing.T) {
+thing_pool_rejects_out_of_range_idx :: proc(t: ^testing.T) {
 	pool: ecs.Thing_Pool
 	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&pool)
@@ -243,26 +228,6 @@ thing_pool_stale_thing_cannot_kill_new_thing :: proc(t: ^testing.T) {
 }
 
 @(test)
-thing_pool_count_alive_tracks_spawn_kill_reuse :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	a := ecs.thing_pool_spawn(&pool)
-	ecs.thing_pool_spawn(&pool)
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 2)
-
-	ecs.thing_pool_kill(&pool, a)
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 1)
-
-	ecs.thing_pool_spawn(&pool) // reuses a's slot
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 2)
-
-	ecs.thing_pool_spawn(&pool) // fresh slot
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 3)
-}
-
-@(test)
 thing_pool_reuse_then_fresh_spawn_does_not_collide :: proc(t: ^testing.T) {
 	pool: ecs.Thing_Pool
 	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
@@ -277,6 +242,7 @@ thing_pool_reuse_then_fresh_spawn_does_not_collide :: proc(t: ^testing.T) {
 	testing.expect(t, c.idx != b.idx)
 	testing.expect(t, ecs.thing_pool_is_alive(&pool, b))
 	testing.expect(t, ecs.thing_pool_is_alive(&pool, c))
+	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 3)
 }
 
 @(test)

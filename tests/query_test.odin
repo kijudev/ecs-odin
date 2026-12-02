@@ -159,7 +159,7 @@ query_iter_clears_thing_when_done :: proc(t: ^testing.T) {
 }
 
 @(test)
-query_refresh_starts_over :: proc(t: ^testing.T) {
+query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
@@ -168,26 +168,20 @@ query_refresh_starts_over :: proc(t: ^testing.T) {
 	ecs.set_now(&world, a, .Position, Position{})
 	ecs.set_now(&world, a, .Velocity, Velocity{})
 
+	// Equal sizes, so the first kind in include wins.
 	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {})
+	testing.expect_value(t, query.first, Kind.Position)
 	testing.expect_value(t, len(collect(&query)), 1)
 	testing.expect_value(t, len(collect(&query)), 0)
 
-	// Velocity grows past Position, so the refreshed query has to switch sets.
-	for _ in 0 ..< 3 {
-		thing := ecs.spawn(&world)
-		ecs.set_now(&world, thing, .Velocity, Velocity{})
-	}
-	testing.expect_value(t, query.first, Kind.Position)
-
 	ecs.query_refresh(&query)
-	testing.expect_value(t, query.first, Kind.Position)
-	testing.expect_value(t, query.thing, ecs.THING_NIL)
 	testing.expect_value(t, len(collect(&query)), 1)
 
+	// Position grows past Velocity, so the refreshed query switches sets.
 	b := ecs.spawn(&world)
 	ecs.set_now(&world, b, .Position, Position{})
 	ecs.set_now(&world, b, .Velocity, Velocity{})
-	for _ in 0 ..< 4 {
+	for _ in 0 ..< 2 {
 		thing := ecs.spawn(&world)
 		ecs.set_now(&world, thing, .Position, Position{})
 	}
@@ -530,7 +524,7 @@ hierarchy_query_unregistered_kind_asserts :: proc(t: ^testing.T) {
 }
 
 @(test)
-hierarchy_procs_without_current_thing_assert :: proc(t: ^testing.T) {
+hierarchy_query_skip_subtree_without_current_thing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 

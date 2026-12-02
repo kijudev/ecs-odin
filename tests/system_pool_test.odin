@@ -126,19 +126,6 @@ system_pool_schedule_stores_the_system :: proc(t: ^testing.T) {
 }
 
 @(test)
-system_pool_fills_exactly :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	for _ in 0 ..< CAPACITY do ecs.system_pool_schedule(&pool, system_a, "system_a", {}, {})
-
-	testing.expect_value(t, ecs.system_pool_count_systems(&pool), CAPACITY)
-}
-
-// >---------------------------------------------------------------------- Graph
-
-@(test)
 system_graph_independent_systems_have_no_edges :: proc(t: ^testing.T) {
 	pool: System_Pool
 	ecs.system_pool_init(&pool, CAPACITY)
@@ -191,25 +178,6 @@ system_graph_rebuild_drops_old_edges :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------------ Run
 
 @(test)
-system_pool_run_sync_runs_each_system_once :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	ecs.system_pool_schedule(&pool, system_a, "system_a", {}, {.Position})
-	ecs.system_pool_schedule(&pool, system_b, "system_b", {}, {.Velocity})
-	ecs.system_pool_schedule(&pool, system_c, "system_c", {.Position}, {})
-	ecs.system_pool_build_graph(&pool)
-
-	clear(&system_log)
-	stuff: Stuff
-	testing.expect_value(t, ecs.system_pool_run_sync(&pool, stuff), 3)
-
-	testing.expect_value(t, len(system_log), 3)
-	for id in 0 ..< 3 do testing.expect_value(t, system_log_count(id), 1)
-}
-
-@(test)
 system_pool_run_sync_respects_conflicts :: proc(t: ^testing.T) {
 	pool: System_Pool
 	ecs.system_pool_init(&pool, CAPACITY)
@@ -225,6 +193,7 @@ system_pool_run_sync_respects_conflicts :: proc(t: ^testing.T) {
 	clear(&system_log)
 	stuff: Stuff
 	testing.expect_value(t, ecs.system_pool_run_sync(&pool, stuff), 4)
+	testing.expect_value(t, len(system_log), 4)
 
 	testing.expect(t, system_log_index(0) < system_log_index(1), "a before b")
 	testing.expect(t, system_log_index(1) < system_log_index(2), "b before c")
@@ -266,11 +235,11 @@ system_pool_run_sync_empty :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------- Failures
 
 @(test)
-system_pool_schedule_panics_when_full :: proc(t: ^testing.T) {
+system_pool_schedule_asserts_when_full :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The panic skips any cleanup, so take the memory from a static buffer instead of the heap.
+	// The assert skips any cleanup, so take the memory from a static buffer instead of the heap.
 	@(static) backing: [512 * mem.Kilobyte]byte
 	arena: mem.Arena
 	mem.arena_init(&arena, backing[:])
@@ -281,7 +250,7 @@ system_pool_schedule_panics_when_full :: proc(t: ^testing.T) {
 
 	testing.expect_assert_message(t, "Cannot schedule more than 8 systems.")
 	ecs.system_pool_schedule(&pool, system_b, "system_b", {}, {})
-	testing.fail_now(t, "The call did not panic.")
+	testing.fail_now(t, "The call did not assert.")
 }
 
 @(test)

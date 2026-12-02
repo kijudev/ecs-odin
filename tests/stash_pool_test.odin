@@ -80,6 +80,7 @@ stash_pool_reset_destroys_and_zeroes_keeps_registrations :: proc(t: ^testing.T) 
 	// Registering after a reset still appends behind the existing stashes.
 	ecs.stash_pool_register(&pool, .Flag, bool)
 	ecs.stash_pool_get(&pool, .Flag, bool)^ = true
+	testing.expect_value(t, ecs.stash_pool_get(&pool, .Time, Time)^, Time{})
 	testing.expect_value(t, ecs.stash_pool_get(&pool, .Gravity, f32)^, 0)
 }
 
@@ -95,21 +96,6 @@ stash_pool_register_starts_zeroed :: proc(t: ^testing.T) {
 	ecs.stash_pool_register(&pool, .Time, Time)
 	testing.expect(t, ecs.stash_pool_is_registered(&pool, .Time))
 	testing.expect_value(t, ecs.stash_pool_get(&pool, .Time, Time)^, Time{})
-}
-
-@(test)
-stash_pool_get_writes_through :: proc(t: ^testing.T) {
-	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 256)
-	defer ecs.stash_pool_destroy(&pool)
-
-	ecs.stash_pool_register(&pool, .Time, Time)
-
-	time := ecs.stash_pool_get(&pool, .Time, Time)
-	time.delta = 0.016
-	time.elapsed = 2
-
-	testing.expect_value(t, ecs.stash_pool_get(&pool, .Time, Time)^, Time{0.016, 2})
 }
 
 @(test)

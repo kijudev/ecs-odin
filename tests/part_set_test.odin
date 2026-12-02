@@ -124,6 +124,26 @@ part_set_insert_existing_overwrites :: proc(t: ^testing.T) {
 }
 
 @(test)
+part_set_insert_own_part_keeps_it :: proc(t: ^testing.T) {
+	things: ecs.Thing_Pool
+	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&things)
+	set: ecs.Part_Set
+	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
+	defer ecs.part_set_destroy(&set)
+	destroyed_count = 0
+
+	thing := ecs.thing_pool_spawn(&things)
+	value := Position{1, 2}
+	part := ecs.part_set_insert(&set, thing, &value)
+
+	// Inserting a part over itself must not destroy it.
+	testing.expect(t, ecs.part_set_insert(&set, thing, part) == part)
+	testing.expect_value(t, destroyed_count, 0)
+	testing.expect_value(t, (^Position)(part)^, value)
+}
+
+@(test)
 part_set_insert_grows_capacity :: proc(t: ^testing.T) {
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)

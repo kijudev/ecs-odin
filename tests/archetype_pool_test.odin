@@ -27,7 +27,6 @@ archetype_pool_destroy_zeroes_pool :: proc(t: ^testing.T) {
 	ecs.archetype_pool_init(&pool, ecs.ARCHETYPE_POOL_MIN_CAPACITY)
 	ecs.archetype_pool_destroy(&pool)
 
-	testing.expect_value(t, len(pool.slots), 0)
 	testing.expect(t, pool.slots == nil)
 }
 
@@ -108,20 +107,7 @@ archetype_pool_remove_keeps_other_kinds :: proc(t: ^testing.T) {
 	ecs.archetype_pool_insert(&pool, thing, .Position)
 	ecs.archetype_pool_insert(&pool, thing, .Velocity)
 	ecs.archetype_pool_remove(&pool, thing, .Position)
-
-	testing.expect(t, !ecs.archetype_pool_has(&pool, thing, .Position))
-	testing.expect(t, ecs.archetype_pool_has(&pool, thing, .Velocity))
-}
-
-@(test)
-archetype_pool_remove_missing_is_noop :: proc(t: ^testing.T) {
-	pool: ecs.Archetype_Pool(Kind)
-	ecs.archetype_pool_init(&pool, ecs.ARCHETYPE_POOL_MIN_CAPACITY)
-	defer ecs.archetype_pool_destroy(&pool)
-
-	thing := ecs.thing_make(1)
-	ecs.archetype_pool_insert(&pool, thing, .Velocity)
-	ecs.archetype_pool_remove(&pool, thing, .Position)
+	ecs.archetype_pool_remove(&pool, thing, .Position) // already gone, a no-op
 
 	testing.expect(t, !ecs.archetype_pool_has(&pool, thing, .Position))
 	testing.expect(t, ecs.archetype_pool_has(&pool, thing, .Velocity))
@@ -157,4 +143,26 @@ archetype_pool_get_returns_the_things_kinds :: proc(t: ^testing.T) {
 
 	ecs.archetype_pool_remove_all(&pool, thing)
 	testing.expect_value(t, ecs.archetype_pool_get(&pool, thing), bit_set[Kind]{})
+}
+
+// >-------------------------------------------------------------------- Asserts
+
+@(test)
+archetype_pool_idx_out_of_range_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [4 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	pool: ecs.Archetype_Pool(Kind)
+	ecs.archetype_pool_init(&pool, ecs.ARCHETYPE_POOL_MIN_CAPACITY, mem.arena_allocator(&arena))
+
+	testing.expect_assert_message(
+		t,
+		"Thing idx 64 is out of range of the archetype pool, the capacity is 64.",
+	)
+	ecs.archetype_pool_has(&pool, ecs.thing_make(ecs.ARCHETYPE_POOL_MIN_CAPACITY), .Position)
+	testing.fail_now(t, "The call did not assert.")
 }

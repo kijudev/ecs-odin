@@ -194,9 +194,10 @@ dirty_pool_on_write_ignores_untracked_kinds :: proc(t: ^testing.T) {
 	defer ecs.dirty_pool_destroy(&pool)
 	ecs.dirty_pool_register(&pool, .Position)
 
+	// Without the guard these would index the unallocated bits, or set all on an untracked set.
 	ecs.dirty_pool_on_write(&pool, ecs.thing_make(1), .Velocity)
 	ecs.dirty_pool_on_write_all(&pool, .Velocity)
-	testing.expect_value(t, len(pool.sets[.Velocity].bits), 0)
+	testing.expect(t, !pool.sets[.Velocity].all)
 
 	ecs.dirty_pool_on_write(&pool, ecs.thing_make(1), .Position)
 	testing.expect(
@@ -263,7 +264,10 @@ writes_mark_and_reads_do_not :: proc(t: ^testing.T) {
 		testing.expect_value(t, things[2], d)
 	}
 	testing.expect(t, !ecs.is_dirty(&world, b, .Velocity))
-	testing.expect(t, !ecs.is_dirty(&world, b, .Position), "a failed write marks nothing")
+
+	// is_dirty and the iterator both filter by the part, so look at the raw list.
+	position := ecs.dirty_pool_get_set(&world.dirty_pool, .Position)
+	testing.expect_value(t, len(ecs.dirty_set_get_things(position)), 0)
 }
 
 @(test)
@@ -274,13 +278,14 @@ write_parts_marks_the_whole_kind :: proc(t: ^testing.T) {
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.set_now(&world, a, .Position, Position{})
+	ecs.set_now(&world, a, .Velocity, Velocity{})
 	ecs.set_now(&world, b, .Position, Position{})
-	ecs.clear_dirty(&world, .Position)
+	ecs.clear_dirties(&world)
 
 	_ = ecs.write_parts(&world, .Position, Position)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, b, .Position))
-	testing.expect(t, !ecs.is_dirty(&world, a, .Velocity), "a thing without the part isn't dirty")
+	testing.expect(t, !ecs.is_dirty(&world, a, .Velocity), "other kinds stay clean")
 
 	things := dirty_things(&world, .Position)
 	if testing.expect_value(t, len(things), 2) {
@@ -419,7 +424,6 @@ a_reused_slot_starts_clean :: proc(t: ^testing.T) {
 
 	reused := ecs.spawn(&world)
 	testing.expect_value(t, reused.idx, old.idx)
-	testing.expect_value(t, len(dirty_things(&world, .Position)), 0)
 
 	ecs.set_now(&world, reused, .Position, Position{})
 	testing.expect(t, !is_all(&world, .Position), "the list has to be walked")
@@ -452,27 +456,6 @@ iter_dirty_visits_things_marked_while_iterating :: proc(t: ^testing.T) {
 		if visited < len(things) do ecs.write_part(&world, things[visited], .Position, Position).x = 1
 	}
 	testing.expect_value(t, visited, len(things))
-}
-
-@(test)
-clear_dirty_clears_one_kind_and_reset_clears_all :: proc(t: ^testing.T) {
-	world: World
-	make_dirty_world(&world)
-	defer ecs.world_destroy(&world)
-
-	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.set_now(&world, a, .Velocity, Velocity{})
-
-	ecs.clear_dirty(&world, .Position)
-	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
-	testing.expect(t, ecs.is_dirty(&world, a, .Velocity))
-
-	ecs.world_reset(&world)
-	testing.expect(t, ecs.is_dirty_registered(&world, .Velocity))
-	b := ecs.spawn(&world)
-	ecs.add_now(&world, b, .Tag)
-	testing.expect_value(t, len(dirty_things(&world, .Velocity)), 0)
 }
 
 @(test)
@@ -679,10 +662,13 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 
 	a := ecs.spawn(&world)
 	ecs.set_now(&world, a, .Position, Position{})
+	ecs.set_now(&world, a, .Velocity, Velocity{})
 	ecs.write_stash(&world, .Time, Time).delta = 1
 
-	// Clearing the part leaves the stash, and the other way around.
+	// Clearing one kind leaves the others, parts and stashes alike.
 	ecs.clear_dirty(&world, .Position)
+	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
+	testing.expect(t, ecs.is_dirty(&world, a, .Velocity))
 	testing.expect(t, ecs.is_dirty(&world, .Time))
 	ecs.set_now(&world, a, .Position, Position{})
 	ecs.clear_dirty(&world, .Time)
@@ -693,9 +679,14 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.is_dirty(&world, .Time))
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 
+	// The reset kills a, which keeps its entry in the list, so look at the raw list.
+	ecs.set_now(&world, a, .Position, Position{})
 	ecs.write_stash(&world, .Time, Time).delta = 3
 	ecs.world_reset(&world)
+	position := ecs.dirty_pool_get_set(&world.dirty_pool, .Position)
+	testing.expect(t, ecs.is_dirty_registered(&world, .Position))
 	testing.expect(t, ecs.is_dirty_registered(&world, .Time))
+	testing.expect_value(t, len(ecs.dirty_set_get_things(position)), 0)
 	testing.expect(t, !ecs.is_dirty(&world, .Time))
 }
 

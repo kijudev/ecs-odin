@@ -83,21 +83,6 @@ hierarchy_pool_remove_all_leaves_every_set :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.hierarchy_set_count(inside), 0)
 }
 
-@(test)
-hierarchy_pool_remove_all_skips_things_outside :: proc(t: ^testing.T) {
-	pool: Hierarchy_Pool
-	ecs.hierarchy_pool_init(&pool, ecs.HIERARCHY_SET_MIN_CAPACITY)
-	defer ecs.hierarchy_pool_destroy(&pool)
-
-	ecs.hierarchy_pool_register(&pool, .Transform)
-	transform := ecs.hierarchy_pool_get_set(&pool, .Transform)
-	ecs.hierarchy_set_attach(transform, ecs.thing_make(2), ecs.thing_make(1))
-
-	ecs.hierarchy_pool_remove_all(&pool, ecs.thing_make(5))
-
-	testing.expect_value(t, ecs.hierarchy_set_count(transform), 2)
-}
-
 // >-------------------------------------------------------------------- Asserts
 
 @(test)

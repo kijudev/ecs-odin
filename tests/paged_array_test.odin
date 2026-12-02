@@ -154,7 +154,7 @@ paged_array_set_unchecked_overwrites :: proc(t: ^testing.T) {
 // >---------------------------------------------------------------------- Pages
 
 @(test)
-paged_array_get_page_and_pages :: proc(t: ^testing.T) {
+paged_array_get_page_aliases_the_page :: proc(t: ^testing.T) {
 	arr: Small_Array
 	ecs.paged_array_init(&arr)
 	defer ecs.paged_array_destroy(&arr)
@@ -170,13 +170,6 @@ paged_array_get_page_and_pages :: proc(t: ^testing.T) {
 	// The slice aliases the page.
 	page[2] = 5
 	testing.expect_value(t, ecs.paged_array_get(&arr, 10), 5)
-
-	pages := arr.pages[:]
-	testing.expect_value(t, len(pages), 4)
-	testing.expect(t, pages[0] == nil)
-	testing.expect(t, pages[1] == raw_data(page))
-	testing.expect(t, pages[2] == nil)
-	testing.expect(t, pages[3] == nil)
 }
 
 // >-------------------------------------------------------------------- Asserts

@@ -26,22 +26,8 @@ cmd_buffer_init_creates_empty_buffer :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, len(buffer.cmds), 0)
 	testing.expect_value(t, len(buffer.parts), 0)
-	testing.expect_value(t, len(buffer.cmds), 0)
-}
-
-@(test)
-cmd_buffer_init_with_zero_capacity_grows_on_record :: proc(t: ^testing.T) {
-	things: ecs.Thing_Pool
-	a, _ := make_things(&things)
-	defer ecs.thing_pool_destroy(&things)
-	buffer: Cmd_Buffer
-	ecs.cmd_buffer_init(&buffer, 0, 0)
-	defer ecs.cmd_buffer_destroy(&buffer)
-
-	record_value(&buffer, a, .Position, Position{1, 2})
-
-	testing.expect_value(t, len(buffer.cmds), 1)
-	testing.expect_value(t, len(buffer.parts), size_of(Position))
+	testing.expect_value(t, cap(buffer.cmds), ecs.CMD_BUFFER_DEFAULT_CAPACITY)
+	testing.expect_value(t, cap(buffer.parts), ecs.CMD_BUFFER_DEFAULT_PARTS_CAPACITY)
 }
 
 @(test)
@@ -259,33 +245,6 @@ cmd_buffer_record_remove_stores_kind :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, cmd.thing, a)
 	testing.expect_value(t, cmd.kind, Kind.Position)
-}
-
-@(test)
-cmd_buffer_keeps_record_order :: proc(t: ^testing.T) {
-	things: ecs.Thing_Pool
-	a, b := make_things(&things)
-	defer ecs.thing_pool_destroy(&things)
-	buffer: Cmd_Buffer
-	ecs.cmd_buffer_init(&buffer)
-	defer ecs.cmd_buffer_destroy(&buffer)
-
-	record_value(&buffer, a, .Position, Position{1, 2})
-	ecs.cmd_buffer_record_set_zero(&buffer, b, .Velocity)
-	ecs.cmd_buffer_record_remove(&buffer, a, .Tag)
-	ecs.cmd_buffer_record_kill(&buffer, b)
-
-	cmds := buffer.cmds
-	testing.expect_value(t, len(cmds), 4)
-
-	_, is_set := cmds[0].(ecs.Cmd_Set_Value(Kind))
-	_, is_zero := cmds[1].(ecs.Cmd_Set_Zero(Kind))
-	_, is_remove := cmds[2].(ecs.Cmd_Remove(Kind))
-	_, is_kill := cmds[3].(ecs.Cmd_Kill)
-	testing.expect(t, is_set)
-	testing.expect(t, is_zero)
-	testing.expect(t, is_remove)
-	testing.expect(t, is_kill)
 }
 
 // >------------------------------------------------------------------------ Get

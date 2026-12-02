@@ -96,52 +96,21 @@ part_pool_reset_removes_parts_keeps_registrations :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------------ Set
 
 @(test)
-part_pool_set_and_get :: proc(t: ^testing.T) {
-	pool: Part_Pool
-	make_pool(&pool)
-	defer ecs.part_pool_destroy(&pool)
-
-	thing := ecs.thing_make(1)
-	result := set_part(&pool, thing, .Position, Position{1, 2})
-
-	testing.expect(t, ecs.part_pool_has(&pool, thing, .Position))
-	testing.expect(t, ecs.part_pool_get(&pool, thing, .Position, Position) == result)
-	testing.expect_value(t, result^, Position{1, 2})
-}
-
-@(test)
-part_pool_set_overwrites :: proc(t: ^testing.T) {
-	pool: Part_Pool
-	make_pool(&pool)
-	defer ecs.part_pool_destroy(&pool)
-
-	thing := ecs.thing_make(1)
-	set_part(&pool, thing, .Position, Position{1, 2})
-
-	destroyed_count = 0
-	set_part(&pool, thing, .Position, Position{3, 4})
-
-	testing.expect_value(t, destroyed_count, 1)
-	testing.expect_value(t, ecs.part_pool_count_parts(&pool, .Position), 1)
-	testing.expect_value(t, ecs.part_pool_get(&pool, thing, .Position, Position)^, Position{3, 4})
-}
-
-@(test)
-part_pool_set_raw_copies_or_zeroes :: proc(t: ^testing.T) {
+part_pool_set_raw_and_get :: proc(t: ^testing.T) {
 	pool: Part_Pool
 	make_pool(&pool)
 	defer ecs.part_pool_destroy(&pool)
 
 	a := ecs.thing_make(1)
 	b := ecs.thing_make(2)
+	result := set_part(&pool, a, .Position, Position{1, 2})
 
-	value := Velocity{1, 2}
-	result := cast(^Velocity)ecs.part_pool_set_raw(&pool, a, .Velocity, &value)
-	testing.expect(t, result != &value)
-	testing.expect_value(t, result^, Velocity{1, 2})
+	testing.expect(t, ecs.part_pool_has(&pool, a, .Position))
+	testing.expect(t, ecs.part_pool_get(&pool, a, .Position, Position) == result)
+	testing.expect_value(t, result^, Position{1, 2})
 
-	zeroed := cast(^Velocity)ecs.part_pool_set_raw(&pool, b, .Velocity, nil)
-	testing.expect_value(t, zeroed^, Velocity{})
+	zeroed := cast(^Position)ecs.part_pool_set_raw(&pool, b, .Position, nil)
+	testing.expect_value(t, zeroed^, Position{})
 }
 
 @(test)

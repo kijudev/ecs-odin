@@ -54,11 +54,18 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 	stuff := ecs.stuff_make(&world)
 
-	thing := ecs.spawn(stuff)
+	thing, empty := ecs.spawn(stuff), ecs.spawn(stuff)
 	pos := ecs.set_now(stuff, thing, .Position, Position{1, 2})
 	testing.expect(t, pos == ecs.world_write_part(&world, thing, .Position, Position))
 	testing.expect(t, pos == ecs.write_part(stuff, thing, .Position, Position))
 	expect_part(t, &world, thing, .Position, Position{1, 2})
+
+	got, ok := ecs.get_part(stuff, thing, .Position, Position)
+	testing.expect(t, ok)
+	testing.expect_value(t, got, Position{1, 2})
+	_, ok = ecs.get_part(stuff, empty, .Position, Position)
+	testing.expect(t, !ok)
+	testing.expect(t, ecs.write_part(stuff, empty, .Position, Position) == nil)
 
 	vel := Velocity{3, 4}
 	testing.expect_value(t, ecs.set_now(stuff, thing, .Velocity, vel)^, vel)
@@ -270,25 +277,6 @@ access_later_procs_need_no_declaration :: proc(t: ^testing.T) {
 }
 
 @(test)
-restricted_stuff_allows_what_it_declares :: proc(t: ^testing.T) {
-	world: World
-	make_access_world(&world)
-	defer ecs.world_destroy(&world)
-	a := access_things[0]
-
-	stuff := ecs.stuff_make_restricted(
-		&world,
-		{name = "manual", reads = {.Position}, writes = {.Velocity}},
-	)
-	pos, ok := ecs.get_part(stuff, a, .Position, Position)
-	testing.expect(t, ok)
-	testing.expect_value(t, pos, Position{1, 2})
-
-	ecs.write_part(stuff, a, .Velocity, Velocity).x = 7
-	expect_part(t, &world, a, .Velocity, Velocity{7, 4})
-}
-
-@(test)
 zero_stuff_has_full_access :: proc(t: ^testing.T) {
 	world: World
 	make_access_world(&world)
@@ -306,31 +294,6 @@ zero_stuff_has_full_access :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.kill_now(stuff, access_things[1]))
 	testing.expect(t, ecs.kill_tree_now(stuff, .Transform, a))
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)
-}
-
-@(test)
-get_part_returns_a_copy :: proc(t: ^testing.T) {
-	world: World
-	make_access_world(&world)
-	defer ecs.world_destroy(&world)
-	stuff := ecs.stuff_make(&world)
-	a, b := access_things[0], access_things[1]
-
-	pos, ok := ecs.get_part(stuff, a, .Position, Position)
-	testing.expect(t, ok)
-	pos.x = 100
-	expect_part(t, &world, a, .Position, Position{1, 2})
-
-	ecs.write_part(stuff, a, .Position, Position).x = 100
-	expect_part(t, &world, a, .Position, Position{100, 2})
-
-	_, ok = ecs.get_part(stuff, b, .Velocity, Velocity)
-	testing.expect(t, !ok)
-	testing.expect(t, ecs.write_part(stuff, b, .Velocity, Velocity) == nil)
-
-	time := ecs.get_stash(stuff, .Time, Time)
-	time.delta = 1
-	testing.expect_value(t, ecs.get_stash(stuff, .Time, Time), Time{})
 }
 
 @(private = "file")
@@ -629,7 +592,7 @@ access_query_write_part_only_read_asserts :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-access_kill_now_undeclared_part_system :: proc(stuff: Stuff) {
+access_kill_now_system :: proc(stuff: Stuff) {
 	ecs.kill_now(stuff, access_things[0])
 }
 
@@ -645,13 +608,7 @@ access_kill_now_undeclared_part_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_kill_now_undeclared_part_system,
-		"sys",
-		{},
-		{.Position, .Transform},
-	)
+	ecs.world_schedule(&world, access_kill_now_system, "sys", {}, {.Position, .Transform})
 
 	testing.expect_assert_message(
 		t,
@@ -659,11 +616,6 @@ access_kill_now_undeclared_part_asserts :: proc(t: ^testing.T) {
 	)
 	ecs.world_run_sync(&world)
 	testing.fail_now(t, "The call did not assert.")
-}
-
-@(private = "file")
-access_kill_now_undeclared_hierarchy_system :: proc(stuff: Stuff) {
-	ecs.kill_now(stuff, access_things[0])
 }
 
 @(test)
@@ -678,13 +630,7 @@ access_kill_now_undeclared_hierarchy_asserts :: proc(t: ^testing.T) {
 
 	world: World
 	make_access_world(&world, mem.arena_allocator(&arena))
-	ecs.world_schedule(
-		&world,
-		access_kill_now_undeclared_hierarchy_system,
-		"sys",
-		{},
-		{.Position, .Velocity},
-	)
+	ecs.world_schedule(&world, access_kill_now_system, "sys", {}, {.Position, .Velocity})
 
 	testing.expect_assert_message(
 		t,

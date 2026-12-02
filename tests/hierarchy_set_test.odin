@@ -506,28 +506,10 @@ hierarchy_set_order_is_stale_until_rebuild :: proc(t: ^testing.T) {
 
 	ecs.hierarchy_set_rebuild(&set)
 
+	// Removing 7 dropped 6 too. 8 took 6's old position and 7's lies past the shrunk order, which
+	// still holds 7 from before.
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
 	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3, 8})
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(6)) == nil)
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(7)) == nil)
-}
-
-@(test)
-hierarchy_set_rebuild_forgets_things_past_shrunk_order :: proc(t: ^testing.T) {
-	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY)
-	defer ecs.hierarchy_set_destroy(&set)
-
-	h := hierarchy_thing
-	hierarchy_build(&set)
-	ecs.hierarchy_set_rebuild(&set)
-
-	// Removing 7 drops 6 too. Both sat at the end of the order, which the next rebuild doesn't
-	// reach anymore.
-	ecs.hierarchy_set_remove(&set, h(7))
-	ecs.hierarchy_set_rebuild(&set)
-
-	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3})
 	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(6)) == nil)
 	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(7)) == nil)
 	testing.expect(t, !ecs.hierarchy_set_is_ancestor(&set, h(6), h(7)))
