@@ -28,12 +28,18 @@ Dirty_Set :: struct {
 }
 
 /*
-Holds one Dirty_Set per tracked part kind. A set is allocated when its kind is registered: the
-bits up front with `static_allocator`, the list growing with `dynamic_allocator`.
+Holds one Dirty_Set per tracked part kind and one flag per tracked stash kind. A set is allocated
+when its kind is registered: the bits up front with `static_allocator`, the list growing with
+`dynamic_allocator`. Stash flags take no memory beyond the pool.
+
+`stashes` is a `[K]bool`, not a `bit_set[K]`: each kind gets its own byte, so systems writing
+different stashes never write the same memory.
 */
 Dirty_Pool :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	sets:              [K]Dirty_Set,
 	registered:        bit_set[K],
+	stashes:           [K]bool,
+	stash_registered:  bit_set[K],
 	capacity:          int,
 	static_allocator:  mem.Allocator,
 	dynamic_allocator: mem.Allocator,
@@ -209,27 +215,39 @@ dirty_pool_destroy :: proc(pool: ^Dirty_Pool($K)) {
 	pool^ = Dirty_Pool(K){}
 }
 
-/* Clears every registered set. Registrations are kept. */
+/* Clears every registered set and stash flag. Registrations are kept. */
 dirty_pool_reset :: proc(pool: ^Dirty_Pool($K)) {
 	for kind in pool.registered do dirty_set_clear(&pool.sets[kind])
+	pool.stashes = {}
 }
 
 /*
-Starts tracking `kind`, allocating its set.
+Starts tracking the part kind `kind`, allocating its set.
 
 Asserts:
-- `kind` is not registered yet.
+- `kind` is not registered yet, as a part or a stash.
 */
 dirty_pool_register :: proc(pool: ^Dirty_Pool($K), kind: K) {
-	fmt.assertf(kind not_in pool.registered, "Dirty kind %v is already registered.", kind)
+	assert_unregistered(pool, kind)
 
 	dirty_set_init(&pool.sets[kind], pool.capacity, pool.static_allocator, pool.dynamic_allocator)
 	pool.registered += {kind}
 }
 
-/* Checks whether `kind` is tracked. */
+/*
+Starts tracking the stash kind `kind`. Nothing is allocated.
+
+Asserts:
+- `kind` is not registered yet, as a part or a stash.
+*/
+dirty_pool_register_stash :: proc(pool: ^Dirty_Pool($K), kind: K) {
+	assert_unregistered(pool, kind)
+	pool.stash_registered += {kind}
+}
+
+/* Checks whether `kind` is tracked, as a part or a stash. */
 dirty_pool_is_registered :: proc(pool: ^Dirty_Pool($K), kind: K) -> bool {
-	return kind in pool.registered
+	return kind in pool.registered || kind in pool.stash_registered
 }
 
 /*
@@ -267,6 +285,22 @@ dirty_pool_on_write :: #force_inline proc(
 /* Marks the whole set of `kind`, if `kind` is tracked. Called when every part is handed out. */
 dirty_pool_on_write_all :: #force_inline proc(pool: ^Dirty_Pool($K), kind: K) {
 	if kind in pool.registered do dirty_set_mark_all(&pool.sets[kind])
+}
+
+/*
+Gets the flag of the stash kind `kind`, true while it is dirty.
+
+Asserts:
+- `kind` is tracked as a stash.
+*/
+dirty_pool_get_stash :: proc(pool: ^Dirty_Pool($K), kind: K, loc := #caller_location) -> ^bool {
+	fmt.assertf(kind in pool.stash_registered, "Dirty kind %v is not registered.", kind, loc = loc)
+	return &pool.stashes[kind]
+}
+
+/* Marks the stash of `kind` dirty, if `kind` is tracked. Called whenever the stash is handed out. */
+dirty_pool_on_write_stash :: #force_inline proc(pool: ^Dirty_Pool($K), kind: K) {
+	if kind in pool.stash_registered do pool.stashes[kind] = true
 }
 
 /* Unmarks a thing that is being killed in every set, see dirty_set_remove. */
@@ -313,6 +347,16 @@ dirty_iter :: proc(it: ^Dirty_Iter) -> (Thing, bool) {
 }
 
 // >------------------------------------------------------------------ Internals
+
+@(private = "file", disabled = ODIN_DISABLE_ASSERT)
+assert_unregistered :: proc(pool: ^Dirty_Pool($K), kind: K, loc := #caller_location) {
+	fmt.assertf(
+		!dirty_pool_is_registered(pool, kind),
+		"Dirty kind %v is already registered.",
+		kind,
+		loc = loc,
+	)
+}
 
 @(private = "file")
 locate_bit :: #force_inline proc(idx: Thing_Idx) -> (word: int, bit: u64) {

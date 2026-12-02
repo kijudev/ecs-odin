@@ -622,10 +622,180 @@ write_unmarked_still_checks_access :: proc(t: ^testing.T) {
 	testing.fail_now(t, "The call did not assert.")
 }
 
+// >---------------------------------------------------------------------- Stashes
+
+@(test)
+write_stash_marks_a_tracked_stash :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.register_dirty(&world, .Time)
+	testing.expect(t, ecs.is_dirty_registered(&world, .Time))
+
+	_ = ecs.get_stash(&world, .Time, Time)
+	testing.expect(t, !ecs.is_dirty(&world, .Time), "reads don't mark")
+
+	ecs.write_stash(&world, .Time, Time).delta = 1
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+
+	ecs.clear_dirty(&world, .Time)
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+
+	ecs.mark_dirty(&world, .Time)
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+}
+
+@(test)
+a_stash_starts_clean_when_registered :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+
+	ecs.write_stash(&world, .Time, Time).delta = 1
+	ecs.register_dirty(&world, .Time)
+	testing.expect(t, !ecs.is_dirty(&world, .Time), "writes before registering don't count")
+}
+
+@(test)
+unmarked_and_unchecked_stash_writes_do_not_mark :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.register_dirty(&world, .Time)
+
+	ecs.write_stash_unmarked(&world, .Time, Time).delta = 1
+	ecs.write_stash_unchecked(&world, .Time, Time).delta += 1
+
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time).delta, 2)
+}
+
+@(test)
+clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.register_dirty(&world, .Time)
+
+	a := ecs.spawn(&world)
+	ecs.set_now(&world, a, .Position, Position{})
+	ecs.write_stash(&world, .Time, Time).delta = 1
+
+	// Clearing the part leaves the stash, and the other way around.
+	ecs.clear_dirty(&world, .Position)
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+	ecs.set_now(&world, a, .Position, Position{})
+	ecs.clear_dirty(&world, .Time)
+	testing.expect(t, ecs.is_dirty(&world, a, .Position))
+
+	ecs.write_stash(&world, .Time, Time).delta = 2
+	ecs.clear_dirties(&world)
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
+
+	ecs.write_stash(&world, .Time, Time).delta = 3
+	ecs.world_reset(&world)
+	testing.expect(t, ecs.is_dirty_registered(&world, .Time))
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+}
+
+@(private = "file")
+stash_reader_system :: proc(stuff: Stuff) {
+	if ecs.is_dirty(stuff, .Time) do append(&system_log, 60)
+}
+
+@(private = "file")
+stash_marker_system :: proc(stuff: Stuff) {
+	ecs.mark_dirty(stuff, .Time)
+}
+
+@(private = "file")
+stash_unchecked_system :: proc(stuff: Stuff) {
+	ecs.write_stash_unchecked(stuff, .Time, Time).delta = 5
+	append(&system_log, 61)
+}
+
+@(private = "file")
+stash_unmarked_system :: proc(stuff: Stuff) {
+	ecs.write_stash_unmarked(stuff, .Time, Time).delta = 5
+}
+
+@(test)
+systems_read_and_mark_stashes_with_declared_access :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.register_dirty(&world, .Time)
+
+	ecs.world_schedule(&world, stash_unchecked_system, "stash_unchecked_system", {}, {})
+	ecs.world_schedule(&world, stash_marker_system, "stash_marker_system", {}, {.Time})
+	ecs.world_schedule(&world, stash_reader_system, "stash_reader_system", {.Time}, {})
+	clear(&system_log)
+	ecs.world_run_sync(&world)
+
+	testing.expect_value(t, system_log_count(61), 1)
+	testing.expect_value(t, system_log_count(60), 1)
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time).delta, 5)
+}
+
+@(test)
+write_stash_unmarked_still_checks_access :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_dirty_world(&world, mem.arena_allocator(&arena))
+	ecs.world_schedule(&world, stash_unmarked_system, "sys", {.Time}, {})
+
+	testing.expect_assert_message(t, "System sys writes Time without declaring it in writes.")
+	ecs.world_run_sync(&world)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+is_dirty_on_an_untracked_stash_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_dirty_world(&world, mem.arena_allocator(&arena))
+
+	testing.expect_assert_message(t, "Dirty kind Time is not registered.")
+	ecs.is_dirty(&world, .Time)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+register_dirty_stash_twice_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_dirty_world(&world, mem.arena_allocator(&arena))
+	ecs.register_dirty(&world, .Time)
+
+	testing.expect_assert_message(t, "Dirty kind Time is already registered.")
+	ecs.register_dirty(&world, .Time)
+	testing.fail_now(t, "The call did not assert.")
+}
+
 // >------------------------------------------------------------------- Failures
 
 @(test)
-register_dirty_on_a_non_part_asserts :: proc(t: ^testing.T) {
+register_dirty_on_a_hierarchy_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
@@ -638,9 +808,9 @@ register_dirty_on_a_non_part_asserts :: proc(t: ^testing.T) {
 
 	testing.expect_assert_message(
 		t,
-		"Kind Time has to be registered as a part to track it as dirty.",
+		"Kind Transform has to be registered as a part or a stash to track it as dirty.",
 	)
-	ecs.register_dirty(&world, .Time)
+	ecs.register_dirty(&world, .Transform)
 	testing.fail_now(t, "The call did not assert.")
 }
 

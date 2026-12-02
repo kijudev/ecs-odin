@@ -295,9 +295,14 @@ world_remove_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 
 /* See register_dirty. */
 world_register_dirty :: proc(world: ^World($K), kind: K) {
+	if stash_pool_is_registered(&world.stash_pool, kind) {
+		dirty_pool_register_stash(&world.dirty_pool, kind)
+		return
+	}
+
 	fmt.assertf(
 		part_pool_is_registered(&world.part_pool, kind),
-		"Kind %v has to be registered as a part to track it as dirty.",
+		"Kind %v has to be registered as a part or a stash to track it as dirty.",
 		kind,
 	)
 	dirty_pool_register(&world.dirty_pool, kind)
@@ -325,6 +330,16 @@ world_is_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return dirty_set_has(set, thing)
 }
 
+/* See mark_dirty. */
+world_mark_stash_dirty :: proc(world: ^World($K), kind: K) {
+	dirty_pool_get_stash(&world.dirty_pool, kind)^ = true
+}
+
+/* See is_dirty. */
+world_is_stash_dirty :: proc(world: ^World($K), kind: K) -> bool {
+	return dirty_pool_get_stash(&world.dirty_pool, kind)^
+}
+
 /* See iter_dirty. */
 world_iter_dirty :: proc(world: ^World($K), kind: K) -> Dirty_Iter {
 	set := dirty_pool_get_set(&world.dirty_pool, kind)
@@ -333,7 +348,13 @@ world_iter_dirty :: proc(world: ^World($K), kind: K) -> Dirty_Iter {
 
 /* See clear_dirty. */
 world_clear_dirty :: proc(world: ^World($K), kind: K) {
-	dirty_set_clear(dirty_pool_get_set(&world.dirty_pool, kind))
+	pool := &world.dirty_pool
+	if kind in pool.stash_registered {
+		pool.stashes[kind] = false
+		return
+	}
+
+	dirty_set_clear(dirty_pool_get_set(pool, kind))
 }
 
 /* See clear_dirties. */
@@ -375,6 +396,13 @@ world_get_stash :: proc(world: ^World($K), kind: K, $T: typeid) -> T {
 
 /* See write_stash. */
 world_write_stash :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T {
+	stash := stash_pool_get(&world.stash_pool, kind, T)
+	dirty_pool_on_write_stash(&world.dirty_pool, kind)
+	return stash
+}
+
+/* See write_stash_unmarked. */
+world_write_stash_unmarked :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T {
 	return stash_pool_get(&world.stash_pool, kind, T)
 }
 

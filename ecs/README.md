@@ -167,11 +167,18 @@ nothing. `mark_dirty` covers anything else. Reading (`is_dirty`, `iter_dirty`) n
 declarations. Clearing is world-only, with `clear_dirty` or `clear_dirties` at a sync point.
 Untracked kinds cost one bit test per write.
 
+Stashes can be tracked too, with the same `register_dirty`. A stash is one value, so it is one flag:
+`write_stash` sets it, `is_dirty(w, .Time)` and `mark_dirty(w, .Time)` take no thing, and the clears
+cover it. The flags are a `[K]bool` in the pool rather than a `bit_set[K]`, so systems writing
+different stashes never write the same memory once they run in parallel.
+
 Two escape hatches skip the marking, for systems that decide themselves what changed:
 
-- `write_part_unmarked` and `write_parts_unmarked` still check the system's access.
-- `write_part_unchecked` and `write_parts_unchecked` don't check it either. An undeclared write is
-  invisible to the scheduler, so prefer declaring the kind or `schedule_exclusive`.
+- `write_part_unmarked`, `write_parts_unmarked` and `write_stash_unmarked` still check the system's
+  access.
+- `write_part_unchecked`, `write_parts_unchecked` and `write_stash_unchecked` don't check it
+  either. An undeclared write is invisible to the scheduler, so prefer declaring the kind or
+  `schedule_exclusive`.
 
 Limits to keep in mind:
 
@@ -356,7 +363,8 @@ That is ~520 KiB for a default world with up to 8 kinds.
 
 **Preallocated by `register_dirty`**, with `static_allocator`:
 
-- Each tracked kind: `N / 8` (one bit per thing). 8 KiB.
+- Each tracked part kind: `N / 8` (one bit per thing). 8 KiB.
+- Each tracked stash kind: nothing, its flag lives in `World`.
 
 **Grown during play**, with `dynamic_allocator`:
 

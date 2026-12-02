@@ -291,6 +291,18 @@ stuff_is_dirty :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	return world_is_dirty(stuff.world, thing, kind)
 }
 
+/* See mark_dirty. */
+stuff_mark_stash_dirty :: proc(stuff: Stuff($K), kind: K) {
+	stuff_assert_writes(stuff, kind)
+	world_mark_stash_dirty(stuff.world, kind)
+}
+
+/* See is_dirty. */
+stuff_is_stash_dirty :: proc(stuff: Stuff($K), kind: K) -> bool {
+	stuff_assert_reads(stuff, kind)
+	return world_is_stash_dirty(stuff.world, kind)
+}
+
 /* See iter_dirty. */
 stuff_iter_dirty :: proc(stuff: Stuff($K), kind: K) -> Dirty_Iter {
 	stuff_assert_reads(stuff, kind)
@@ -309,6 +321,17 @@ stuff_get_stash :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> T {
 stuff_write_stash :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
 	stuff_assert_writes(stuff, kind)
 	return world_write_stash(stuff.world, kind, T)
+}
+
+/* See write_stash_unmarked. */
+stuff_write_stash_unmarked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
+	stuff_assert_writes(stuff, kind)
+	return world_write_stash_unmarked(stuff.world, kind, T)
+}
+
+/* See write_stash_unchecked. */
+stuff_write_stash_unchecked :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
+	return world_write_stash_unmarked(stuff.world, kind, T)
 }
 
 // >------------------------------------------------------------------ Internals

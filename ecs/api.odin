@@ -46,13 +46,16 @@ register_hierarchy :: world_register_hierarchy
 is_hierarchy_registered :: world_is_hierarchy_registered
 
 /*
-Starts tracking which things had their part of `kind` written since the last `clear_dirty`. Costs
-`capacity / 8` bytes up front plus a list that grows to the most things marked between clears.
-Writes mark a thing: `set_now`, `add_now`, `write_part` and the applied `set_later`/`add_later`.
-`write_parts` marks the whole kind.
+Starts tracking whether `kind` was written since the last `clear_dirty`.
+
+For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
+that grows to the most things marked between clears. Writes mark a thing: `set_now`, `add_now`,
+`write_part` and the applied `set_later`/`add_later`. `write_parts` marks the whole kind.
+
+For a stash, it is one flag, set by `write_stash`. Costs nothing.
 
 Asserts:
-- `kind` is a registered part.
+- `kind` is a registered part or stash.
 - `kind` is not tracked yet.
 */
 register_dirty :: world_register_dirty
@@ -630,31 +633,37 @@ get_subtree :: proc {
 // >---------------------------------------------------------------------- Dirty
 
 /*
-Marks the thing's part dirty without writing it, for changes the write procs can't see.
+Marks the thing's part, or the stash when no thing is given, dirty without writing it, for changes
+the write procs can't see.
 
-Returns false if the thing is dead or doesn't have the part.
+Returns false if the thing is dead or doesn't have the part (part variants only).
 
 Asserts:
 - `kind` is tracked, see `register_dirty`.
-- the system declared `kind` in its writes (stuff variant).
+- the system declared `kind` in its writes (stuff variants).
 */
 mark_dirty :: proc {
 	world_mark_dirty,
 	stuff_mark_dirty,
+	world_mark_stash_dirty,
+	stuff_mark_stash_dirty,
 }
 
 /*
-Checks whether the thing's part was written since the last clear.
+Checks whether the thing's part, or the stash when no thing is given, was written since the last
+clear.
 
-Returns false if the thing is dead or doesn't have the part.
+Returns false if the thing is dead or doesn't have the part (part variants only).
 
 Asserts:
 - `kind` is tracked, see `register_dirty`.
-- the system declared `kind` in its reads or writes (stuff variant).
+- the system declared `kind` in its reads or writes (stuff variants).
 */
 is_dirty :: proc {
 	world_is_dirty,
 	stuff_is_dirty,
+	world_is_stash_dirty,
+	stuff_is_stash_dirty,
 }
 
 /*
@@ -672,7 +681,7 @@ iter_dirty :: proc {
 }
 
 /*
-Unmarks every thing of `kind`. Call it right after the last system that reads the marks: marks
+Unmarks every thing of `kind`, or the stash. Call it right after the last system that reads the marks: marks
 made between that system and the clear are lost. There is one set of marks per kind, so two
 readers at different rates can't both rely on it.
 
@@ -681,7 +690,7 @@ Asserts:
 */
 clear_dirty :: world_clear_dirty
 
-/* Unmarks every thing of every tracked kind, see `clear_dirty`. */
+/* Unmarks every tracked part and stash, see `clear_dirty`. */
 clear_dirties :: world_clear_dirties
 
 // >-------------------------------------------------------------------- Stashes
@@ -702,7 +711,8 @@ get_stash :: proc {
 /*
 Gets the stash, for writing.
 
-The pointer is never nil and stays valid until the world is destroyed.
+The pointer is never nil and stays valid until the world is destroyed. Marks the stash dirty if
+`kind` is tracked, see `register_dirty`.
 
 Asserts:
 - `kind` is a registered stash.
@@ -712,4 +722,30 @@ Asserts:
 write_stash :: proc {
 	world_write_stash,
 	stuff_write_stash,
+}
+
+/*
+Like `write_stash`, but never marks the stash dirty, see `write_part_unmarked`.
+
+Asserts:
+- `kind` is a registered stash.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+write_stash_unmarked :: proc {
+	world_write_stash_unmarked,
+	stuff_write_stash_unmarked,
+}
+
+/*
+Like `write_stash_unmarked`, but doesn't check the system's access either, see
+`write_part_unchecked`.
+
+Asserts:
+- `kind` is a registered stash.
+- `T` is the type `kind` was registered with.
+*/
+write_stash_unchecked :: proc {
+	world_write_stash_unmarked,
+	stuff_write_stash_unchecked,
 }
