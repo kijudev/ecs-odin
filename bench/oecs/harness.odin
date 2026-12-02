@@ -10,11 +10,9 @@ import "core:strconv"
 import "core:strings"
 import "core:time"
 
+MIN_SAMPLES :: 3
 MAX_SAMPLES :: 30
-MIN_SAMPLES :: 5
-WALL_CAP_SAMPLES :: 3
-MIN_TIMED_NS :: 0.1e9
-WALL_CAP_NS :: 3e9
+BUDGET_NS :: 0.2e9
 MIN_RUN_NS :: 50e3
 
 Case_Proc :: #type proc(s: ^Sampler, n: int) -> f64
@@ -27,7 +25,6 @@ Case :: struct {
 
 Sampler :: struct {
 	k:                  int,
-	runs:               int,
 	left:               int,
 	looping:            bool,
 	timed:              bool,
@@ -49,7 +46,6 @@ sample_loop :: #force_inline proc(s: ^Sampler, ops, runs: int) -> bool {
 	if !s.looping {
 		s.looping = true
 		s.left = runs
-		s.runs = runs
 		s.live = memory.live - s.base
 		memory.peak = memory.live
 		s.start = time.tick_now()
@@ -71,7 +67,7 @@ sample_loop :: #force_inline proc(s: ^Sampler, ops, runs: int) -> bool {
 // >------------------------------------------------------------------------ Run
 
 run :: proc(lib: string, cases: []Case) {
-	sizes := []int{10_000, 100_000, 1_000_000}
+	sizes := []int{100_000}
 	patterns: []string
 
 	for i := 1; i + 1 < len(os.args); i += 2 {
@@ -88,9 +84,7 @@ run :: proc(lib: string, cases: []Case) {
 		}
 	}
 
-	fmt.println(
-		"lib,group,case,n,median_ns_op,min_ns_op,mad_ns_op,samples,runs,live_bytes,peak_bytes,checksum",
-	)
+	fmt.println("lib,group,case,n,median_ns_op,mad_ns_op,live_bytes,peak_bytes,checksum")
 
 	samples := make([]f64, MAX_SAMPLES)
 	deviations := make([]f64, MAX_SAMPLES)
@@ -107,7 +101,6 @@ run :: proc(lib: string, cases: []Case) {
 			}
 			count := 0
 			checksum, timed_ns: f64
-			wall_start := time.tick_now()
 
 			for sample := 0;; sample += 1 {
 				s.base = memory.live
@@ -130,25 +123,20 @@ run :: proc(lib: string, cases: []Case) {
 				count += 1
 				timed_ns += s.took_ns
 
-				if count >= MAX_SAMPLES do break
-				if count >= MIN_SAMPLES && timed_ns >= MIN_TIMED_NS do break
-				if count >= WALL_CAP_SAMPLES && f64(time.tick_since(wall_start)) >= WALL_CAP_NS do break
+				if count >= MAX_SAMPLES || (count >= MIN_SAMPLES && timed_ns >= BUDGET_NS) do break
 			}
 
 			mid := median(samples[:count])
 			for v, i in samples[:count] do deviations[i] = abs(v - mid)
 
 			fmt.printfln(
-				"%s,%s,%s,%d,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d",
+				"%s,%s,%s,%d,%.3f,%.3f,%d,%d,%d",
 				lib,
 				c.group,
 				c.name,
 				n,
 				mid,
-				slice.min(samples[:count]),
 				median(deviations[:count]),
-				count,
-				s.runs,
 				s.live,
 				s.peak,
 				i64(checksum),

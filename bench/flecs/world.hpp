@@ -47,7 +47,8 @@ inline void make_sparse(World &w, int n, int permille) {
     make_empty(w);
     spawn<A>(w, n);
     for (int i = 0; i < n; i++)
-        if (is_sparse(i, permille)) things[i].set(B{});
+        if (is_sparse(i, permille))
+            things[i].set(B{});
 }
 
 inline void make_fragmented(World &w, int n) {
@@ -55,11 +56,16 @@ inline void make_fragmented(World &w, int n) {
     spawn<>(w, n);
     for (int i = 0; i < n; i++) {
         int bits = i % 16;
-        if (bits & 1) things[i].set(A{});
-        if (bits & 2) things[i].set(B{});
-        if (bits & 4) things[i].set(C{});
-        if (bits & 8) things[i].set(D{});
-        if (bits == 0) things[i].add<Tag>();
+        if (bits & 1)
+            things[i].set(A{});
+        if (bits & 2)
+            things[i].set(B{});
+        if (bits & 4)
+            things[i].set(C{});
+        if (bits & 8)
+            things[i].set(D{});
+        if (bits == 0)
+            things[i].add<Tag>();
     }
 }
 
@@ -74,6 +80,7 @@ double sum_x(World &w) {
 
 inline double count_alive(World &) {
     double alive = 0;
-    for (auto t : things) alive += t.is_alive();
+    for (auto t : things)
+        alive += t.is_alive();
     return alive;
 }

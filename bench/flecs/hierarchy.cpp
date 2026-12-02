@@ -1,44 +1,25 @@
-#include <string>
-
 #include "world.hpp"
 
 namespace {
 
 // >-------------------------------------------------------------------- Helpers
 
-template <bool P>
-void attach(flecs::entity child, flecs::entity parent) {
-    if constexpr (P) {
-        child.set(flecs::Parent{parent});
-    } else {
-        child.child_of(parent);
-    }
-}
+// The hierarchy uses the non-fragmenting flecs::Parent rather than ChildOf: ChildOf gives every
+// parent its own table, about N / 4 tables for this tree.
+void attach(flecs::entity child, flecs::entity parent) { child.set(flecs::Parent{parent}); }
 
 void propagate_one(const Local &local, Global &global, const Global *parent) {
     global = parent ? Global{parent->x + local.x, parent->y + local.y} : Global{local.x, local.y};
 }
 
-// Propagation over ChildOf: one cascade query visits parents before their
-// children.
-struct ChildOfPropagate {
-    flecs::query<const Local, Global, const Global *> q;
-
-    explicit ChildOfPropagate(World &w)
-        : q(w.query_builder<const Local, Global, const Global *>().term_at(2).cascade().build()) {}
-
-    void run() { q.each(propagate_one); }
-};
-
-// Propagation over Parent: the roots first, then the children one depth group
-// at a time. Groups are not iterated in depth order on their own, hence the
-// explicit loop.
-struct ParentPropagate {
+// The roots first, then the children one depth group at a time. Groups are not iterated in
+// depth order on their own, hence the explicit loop.
+struct Propagate {
     World &w;
     flecs::query<const Local, Global> roots;
     flecs::query<const Local, Global, const flecs::Parent> children;
 
-    explicit ParentPropagate(World &w)
+    explicit Propagate(World &w)
         : w(w),
           roots(w.query_builder<const Local, Global>().without<flecs::Parent>().build()),
           children(w.query_builder<const Local, Global, const flecs::Parent>()
@@ -58,27 +39,19 @@ struct ParentPropagate {
     }
 };
 
-template <bool P>
-using Propagate = std::conditional_t<P, ParentPropagate, ChildOfPropagate>;
-
-// >---------------------------------------------------------------------- Setup
-
 void make_nodes(World &w, int n) {
     make_empty(w);
     spawn<Local, Global>(w, n);
 }
 
-template <bool P>
-void attach_all(Shape shape, int n) {
-    for (int i = 0; i < n; i++)
-        if (int p = parent_of(shape, i); p >= 0)
-            attach<P>(things[i], things[p]);
+void attach_all(int n) {
+    for (int i = 1; i < n; i++)
+        attach(things[i], things[parent_of(i)]);
 }
 
-template <bool P>
-void make_shape(World &w, Shape shape, int n) {
+void make_tree(World &w, int n) {
     make_nodes(w, n);
-    attach_all<P>(shape, n);
+    attach_all(n);
 }
 
 double global_sum(World &w) {
@@ -97,61 +70,41 @@ double count_children() {
 
 // >---------------------------------------------------------------------- Cases
 
-template <Shape S, bool P>
 double attach_case(Sampler &s, int n) {
     World w;
     make_nodes(w, n);
 
-    s.time(n - count_roots(S, n), [&] { attach_all<P>(S, n); });
+    s.time(n - 1, [&] { attach_all(n); });
 
     return count_children();
 }
 
-template <Shape S, bool P>
-double attach_later_case(Sampler &s, int n) {
-    World w;
-    make_nodes(w, n);
-
-    s.time(n - count_roots(S, n), [&] {
-        auto stage = w.get_stage(0);
-        for (int i = 0; i < n; i++)
-            if (int p = parent_of(S, i); p >= 0)
-                attach<P>(things[i].stage(stage), things[p]);
-        stage.merge();
-    });
-
-    return count_children();
-}
-
-template <Shape S, bool P>
 double propagate_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
-    Propagate<P> propagate(w);
+    make_tree(w, n);
+    Propagate propagate(w);
 
     s.repeat(n, [&] { propagate.run(); });
 
     return global_sum(w);
 }
 
-template <Shape S, bool P, bool Rand>
 double parent_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
+    make_tree(w, n);
 
     double count = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++)
-            count += things[Rand ? perm[j] : j].parent() != 0;
+            count += things[perm[j]].parent() != 0;
     });
 
     return count;
 }
 
-template <Shape S, bool P>
 double children_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
+    make_tree(w, n);
 
     double count = 0;
     s.repeat(n, [&] {
@@ -162,41 +115,34 @@ double children_case(Sampler &s, int n) {
     return count;
 }
 
-template <Shape S, bool P>
 double reparent_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
-    Propagate<P> propagate(w);
+    make_tree(w, n);
+    Propagate propagate(w);
     propagate.run(); // As in a running game, so every Global starts fresh.
 
     s.time(n / 10, [&] {
         for (int j = 0; j < n / 10; j++)
             if (int c = perm[j]; c > 0)
-                attach<P>(things[c], things[reparent_target(S, c)]);
+                attach(things[c], things[0]);
     });
 
     propagate.run();
     return global_sum(w);
 }
 
-template <Shape S, bool P>
 double kill_whole_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
+    make_tree(w, n);
 
-    s.time(n, [&] {
-        for (int i = 0; i < n; i++)
-            if (parent_of(S, i) < 0)
-                things[i].destruct();
-    });
+    s.time(n, [&] { things[0].destruct(); });
 
     return count_alive(w);
 }
 
-template <Shape S, bool P>
 double kill_small_case(Sampler &s, int n) {
     World w;
-    make_shape<P>(w, S, n);
+    make_tree(w, n);
 
     s.time(n / 100, [&] {
         for (int j = 0; j < n / 100; j++)
@@ -207,32 +153,49 @@ double kill_small_case(Sampler &s, int n) {
     return count_alive(w);
 }
 
-template <Shape S, bool P>
-void add_shape(std::vector<Case> &cases, const std::string &shape) {
-    std::string lib = P ? "flecs-parent" : "";
-    cases.push_back({"hierarchy", "attach." + shape, attach_case<S, P>, lib});
-    cases.push_back({"hierarchy", "attach.later." + shape, attach_later_case<S, P>, lib});
-    cases.push_back({"hierarchy", "propagate." + shape, propagate_case<S, P>, lib});
-    cases.push_back({"hierarchy", "parent.seq." + shape, parent_case<S, P, false>, lib});
-    cases.push_back({"hierarchy", "parent.rand." + shape, parent_case<S, P, true>, lib});
-    cases.push_back({"hierarchy", "children." + shape, children_case<S, P>, lib});
-    cases.push_back({"hierarchy", "reparent." + shape, reparent_case<S, P>, lib});
-    cases.push_back({"hierarchy", "kill.whole." + shape, kill_whole_case<S, P>, lib});
-    cases.push_back({"hierarchy", "kill.small." + shape, kill_small_case<S, P>, lib});
-}
+// Each frame kills the subtrees of N / 10000 entities, replaces each with a fresh leaf under its
+// old parent (or the root, if that died too), then propagates.
+double churn_case(Sampler &s, int n) {
+    constexpr int FRAMES = 100;
 
-template <bool P>
-void add_shapes(std::vector<Case> &cases) {
-    add_shape<Shape::Tree, P>(cases, "tree");
-    add_shape<Shape::Forest, P>(cases, "forest");
-    add_shape<Shape::Chain, P>(cases, "chain");
+    World w;
+    make_tree(w, n);
+    Propagate propagate(w);
+    propagate.run();
+    int per = n / 10000;
+
+    s.time(FRAMES, [&] {
+        for (int frame = 0; frame < FRAMES; frame++) {
+            for (int j = frame * per; j < (frame + 1) * per; j++) {
+                int c = perm[j];
+                if (c == 0)
+                    continue;
+
+                if (things[c].is_alive())
+                    things[c].destruct();
+
+                auto parent = things[parent_of(c)];
+                if (!parent.is_alive())
+                    parent = things[0];
+
+                things[c] = w.entity().set(Local{}).set(Global{});
+                attach(things[c], parent);
+            }
+
+            propagate.run();
+        }
+    });
+
+    return global_sum(w);
 }
 
 } // namespace
 
 std::vector<Case> hierarchy_cases() {
-    std::vector<Case> cases;
-    add_shapes<false>(cases);
-    add_shapes<true>(cases);
-    return cases;
+    return {
+        {"hierarchy", "attach", attach_case},         {"hierarchy", "propagate", propagate_case},
+        {"hierarchy", "parent", parent_case},         {"hierarchy", "children", children_case},
+        {"hierarchy", "reparent", reparent_case},     {"hierarchy", "kill.whole", kill_whole_case},
+        {"hierarchy", "kill.small", kill_small_case}, {"hierarchy", "churn", churn_case},
+    };
 }

@@ -2,7 +2,7 @@ package bench
 
 import ecs "../../ecs"
 
-// Flat cases, see CASES.md.
+// Flat cases, see README.md.
 
 // >------------------------------------------------------------------ Lifecycle
 
@@ -141,9 +141,9 @@ exclude :: proc(s: ^Sampler, n: int) -> f64 {
 	return sum_x(&w, .A)
 }
 
-sparse :: proc(s: ^Sampler, n: int, permille: int) -> f64 {
+sparse :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_sparse(&w, n, permille)
+	make_sparse(&w, n, 100)
 	defer ecs.world_destroy(&w)
 
 	for repeated(s, n) do query(ecs.stuff_make(&w), {.A, .B})
@@ -151,12 +151,12 @@ sparse :: proc(s: ^Sampler, n: int, permille: int) -> f64 {
 	return sum_x(&w, .A)
 }
 
-fragmented :: proc(s: ^Sampler, n: int, $include: bit_set[Kind]) -> f64 {
+fragmented :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_fragmented(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for repeated(s, n) do query(ecs.stuff_make(&w), include)
+	for repeated(s, n) do query(ecs.stuff_make(&w), {.A, .B})
 
 	return sum_x(&w, .A)
 }
@@ -187,11 +187,7 @@ baseline :: proc(s: ^Sampler, n: int) -> f64 {
 
 // >--------------------------------------------------------------------- Access
 
-handle :: #force_inline proc(rand: bool, j: int) -> Thing {
-	return rand ? things[perm[j]] : things[j]
-}
-
-get_1 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
+get_1 :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
@@ -199,7 +195,7 @@ get_1 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 	sum: f64
 	for repeated(s, n) {
 		for j in 0 ..< n {
-			a, _ := ecs.get_part(&w, handle(rand, j), .A, Part)
+			a, _ := ecs.get_part(&w, things[perm[j]], .A, Part)
 			sum += f64(a.x)
 		}
 	}
@@ -207,7 +203,7 @@ get_1 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 	return sum
 }
 
-get_4 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
+get_4 :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
@@ -215,7 +211,7 @@ get_4 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 	sum: f64
 	for repeated(s, n) {
 		for j in 0 ..< n {
-			t := handle(rand, j)
+			t := things[perm[j]]
 			a, _ := ecs.get_part(&w, t, .A, Part)
 			b, _ := ecs.get_part(&w, t, .B, Part)
 			c, _ := ecs.get_part(&w, t, .C, Part)
@@ -227,32 +223,32 @@ get_4 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 	return sum
 }
 
-write_1 :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
+write_1 :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
 
 	for repeated(s, n) {
-		for j in 0 ..< n do ecs.write_part(&w, handle(rand, j), .A, Part).x += 1
+		for j in 0 ..< n do ecs.write_part(&w, things[perm[j]], .A, Part).x += 1
 	}
 
 	return sum_x(&w, .A)
 }
 
-has :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
+has :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_sparse(&w, n, 500)
 	defer ecs.world_destroy(&w)
 
 	count: f64
 	for repeated(s, n) {
-		for j in 0 ..< n do if ecs.has(&w, handle(rand, j), .B) do count += 1
+		for j in 0 ..< n do if ecs.has(&w, things[perm[j]], .B) do count += 1
 	}
 
 	return count
 }
 
-alive :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
+alive :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
@@ -260,7 +256,7 @@ alive :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 
 	count: f64
 	for repeated(s, n) {
-		for j in 0 ..< n do if ecs.is_alive(&w, handle(rand, j)) do count += 1
+		for j in 0 ..< n do if ecs.is_alive(&w, things[perm[j]]) do count += 1
 	}
 
 	return count
@@ -270,6 +266,7 @@ alive :: proc(s: ^Sampler, n: int, $rand: bool) -> f64 {
 
 FRAMES :: 100
 
+// Kills 1% of the entities, respawns them with A–D, runs the A,B query.
 churn_frame :: proc(w: ^World, n, frame: int) {
 	per := n / FRAMES
 	first := frame * per
@@ -288,7 +285,7 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 	query(ecs.stuff_make(w), {.A, .B})
 }
 
-churn_frames :: proc(s: ^Sampler, n: int) -> f64 {
+churn :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
@@ -306,7 +303,31 @@ churn_after :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 	for frame in 0 ..< FRAMES do churn_frame(&w, n, frame)
 
-	for repeated(s, n) do query(ecs.stuff_make(&w), {.A, .B})
+	for repeated(s, n) do query(ecs.stuff_make(&w), {.A, .B, .C, .D})
+
+	return sum_x(&w, .A)
+}
+
+// Each frame tags a window of 10% of the entities and untags the previous window, then runs the
+// A,B query without Tag.
+churn_tag :: proc(s: ^Sampler, n: int) -> f64 {
+	w: World
+	make_full(&w, n)
+	defer ecs.world_destroy(&w)
+	per := n / 10
+
+	for timed(s, FRAMES) {
+		for frame in 0 ..< FRAMES {
+			first := frame % 10 * per
+			last := (frame + 9) % 10 * per
+			if frame > 0 {
+				for j in last ..< last + per do ecs.remove_now(&w, things[perm[j]], .Tag)
+			}
+			for j in first ..< first + per do ecs.add_now(&w, things[perm[j]], .Tag)
+
+			query(ecs.stuff_make(&w), {.A, .B}, {.Tag})
+		}
+	}
 
 	return sum_x(&w, .A)
 }
@@ -315,13 +336,6 @@ churn_after :: proc(s: ^Sampler, n: int) -> f64 {
 
 flat_cases := []Case {
 	{"lifecycle", "spawn.0", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {})}},
-	{"lifecycle", "spawn.1", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A})}},
-	{"lifecycle", "spawn.2", proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B})}},
-	{
-		"lifecycle",
-		"spawn.3",
-		proc(s: ^Sampler, n: int) -> f64 {return spawn_case(s, n, {.A, .B, .C})},
-	},
 	{
 		"lifecycle",
 		"spawn.4",
@@ -335,35 +349,22 @@ flat_cases := []Case {
 	{"structure", "add.D", add_d},
 	{"structure", "remove.D", remove_d},
 	{"query", "uniform.1", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A})}},
-	{"query", "uniform.2", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B})}},
-	{"query", "uniform.3", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B, .C})}},
 	{
 		"query",
 		"uniform.4",
 		proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B, .C, .D})},
 	},
 	{"query", "exclude", exclude},
-	{"query", "sparse.10", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 10)}},
-	{"query", "sparse.100", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 100)}},
-	{"query", "sparse.500", proc(s: ^Sampler, n: int) -> f64 {return sparse(s, n, 500)}},
-	{"query", "fragmented.1", proc(s: ^Sampler, n: int) -> f64 {return fragmented(s, n, {.A})}},
-	{
-		"query",
-		"fragmented.2",
-		proc(s: ^Sampler, n: int) -> f64 {return fragmented(s, n, {.A, .B})},
-	},
+	{"query", "sparse", sparse},
+	{"query", "fragmented", fragmented},
 	{"query", "system", system},
 	{"query", "baseline", baseline},
-	{"access", "get.1.seq", proc(s: ^Sampler, n: int) -> f64 {return get_1(s, n, false)}},
-	{"access", "get.1.rand", proc(s: ^Sampler, n: int) -> f64 {return get_1(s, n, true)}},
-	{"access", "get.4.seq", proc(s: ^Sampler, n: int) -> f64 {return get_4(s, n, false)}},
-	{"access", "get.4.rand", proc(s: ^Sampler, n: int) -> f64 {return get_4(s, n, true)}},
-	{"access", "write.1.seq", proc(s: ^Sampler, n: int) -> f64 {return write_1(s, n, false)}},
-	{"access", "write.1.rand", proc(s: ^Sampler, n: int) -> f64 {return write_1(s, n, true)}},
-	{"access", "has.seq", proc(s: ^Sampler, n: int) -> f64 {return has(s, n, false)}},
-	{"access", "has.rand", proc(s: ^Sampler, n: int) -> f64 {return has(s, n, true)}},
-	{"access", "alive.seq", proc(s: ^Sampler, n: int) -> f64 {return alive(s, n, false)}},
-	{"access", "alive.rand", proc(s: ^Sampler, n: int) -> f64 {return alive(s, n, true)}},
-	{"churn", "frames", churn_frames},
+	{"access", "get.1", get_1},
+	{"access", "get.4", get_4},
+	{"access", "write.1", write_1},
+	{"access", "has", has},
+	{"access", "alive", alive},
+	{"churn", "frames", churn},
 	{"churn", "after", churn_after},
+	{"churn", "tag", churn_tag},
 }

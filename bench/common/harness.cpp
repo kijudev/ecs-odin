@@ -16,11 +16,9 @@ namespace bench {
 
 namespace {
 
+constexpr int MIN_SAMPLES = 3;
 constexpr int MAX_SAMPLES = 30;
-constexpr int MIN_SAMPLES = 5;
-constexpr int WALL_CAP_SAMPLES = 3;
-constexpr double MIN_TIMED_NS = 0.1e9;
-constexpr double WALL_CAP_NS = 3e9;
+constexpr double BUDGET_NS = 0.2e9;
 constexpr double MIN_RUN_NS = 50e3;
 
 double now_ns() {
@@ -35,7 +33,7 @@ double median(std::vector<double> values) {
 }
 
 struct Options {
-    std::vector<int> sizes = {10'000, 100'000, 1'000'000};
+    std::vector<int> sizes = {100'000};
     std::vector<std::string> patterns;
 };
 
@@ -54,7 +52,8 @@ Options parse(int argc, char **argv) {
 
         if (flag == "--n") {
             options.sizes.clear();
-            for (auto &item : items) options.sizes.push_back(std::atoi(item.c_str()));
+            for (auto &item : items)
+                options.sizes.push_back(std::atoi(item.c_str()));
         } else if (flag == "--case") {
             options.patterns = items;
         } else {
@@ -67,9 +66,11 @@ Options parse(int argc, char **argv) {
 }
 
 bool matches(const Options &options, const std::string &id) {
-    if (options.patterns.empty()) return true;
+    if (options.patterns.empty())
+        return true;
     for (auto &pattern : options.patterns)
-        if (fnmatch(pattern.c_str(), id.c_str(), 0) == 0) return true;
+        if (fnmatch(pattern.c_str(), id.c_str(), 0) == 0)
+            return true;
     return false;
 }
 
@@ -86,7 +87,6 @@ void Sampler::begin() {
 void Sampler::end(int64_t ops, int runs) {
     took_ns = now_ns() - start_ns;
     peak = memory::peak() - (base + live);
-    this->runs = runs;
     ns_per_op = took_ns / double(ops * runs);
     timed = true;
 }
@@ -96,20 +96,19 @@ void Sampler::end(int64_t ops, int runs) {
 int run(const char *lib, std::span<const Case> cases, int argc, char **argv) {
     Options options = parse(argc, argv);
 
-    std::printf(
-        "lib,group,case,n,median_ns_op,min_ns_op,mad_ns_op,samples,runs,live_bytes,peak_bytes,"
-        "checksum\n");
+    std::printf("lib,group,case,n,median_ns_op,mad_ns_op,live_bytes,peak_bytes,checksum\n");
 
     for (int n : options.sizes) {
         make_perm(n);
 
         for (auto &c : cases) {
             std::string id = c.group + "." + c.name;
-            if (!matches(options, id)) continue;
+            if (!matches(options, id))
+                continue;
 
             Sampler sampler;
             std::vector<double> ns_per_op;
-            double checksum = 0, timed_ns = 0, wall_start = now_ns();
+            double checksum = 0, timed_ns = 0;
 
             for (int sample = 0;; sample++) {
                 sampler.base = memory::live();
@@ -133,24 +132,21 @@ int run(const char *lib, std::span<const Case> cases, int argc, char **argv) {
                 timed_ns += sampler.took_ns;
 
                 int count = int(ns_per_op.size());
-                if (count >= MAX_SAMPLES) break;
-                if (count >= MIN_SAMPLES && timed_ns >= MIN_TIMED_NS) break;
-                if (count >= WALL_CAP_SAMPLES && now_ns() - wall_start >= WALL_CAP_NS) break;
+                if (count >= MAX_SAMPLES || (count >= MIN_SAMPLES && timed_ns >= BUDGET_NS))
+                    break;
             }
 
             double mid = median(ns_per_op);
             std::vector<double> deviations;
-            for (double v : ns_per_op) deviations.push_back(std::abs(v - mid));
+            for (double v : ns_per_op)
+                deviations.push_back(std::abs(v - mid));
 
-            std::printf("%s,%s,%s,%d,%.3f,%.3f,%.3f,%zu,%d,%zu,%zu,%.17g\n",
-                        c.lib.empty() ? lib : c.lib.c_str(), c.group.c_str(), c.name.c_str(), n,
-                        mid, *std::min_element(ns_per_op.begin(), ns_per_op.end()),
-                        median(deviations), ns_per_op.size(), sampler.runs, sampler.live,
-                        sampler.peak, checksum);
+            std::printf("%s,%s,%s,%d,%.3f,%.3f,%zu,%zu,%.17g\n", lib, c.group.c_str(),
+                        c.name.c_str(), n, mid, median(deviations), sampler.live, sampler.peak,
+                        checksum);
             std::fflush(stdout);
 
-            std::fprintf(stderr, "  %-14s %-28s n=%-8d %10.2f ns/op\n",
-                         c.lib.empty() ? lib : c.lib.c_str(), id.c_str(), n, mid);
+            std::fprintf(stderr, "  %-14s %-28s n=%-8d %10.2f ns/op\n", lib, id.c_str(), n, mid);
         }
     }
 

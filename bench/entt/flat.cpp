@@ -1,4 +1,4 @@
-// Flat cases, see CASES.md. EnTT has no command buffer and no systems, so
+// Flat cases, see README.md. EnTT has no command buffer and no systems, so
 // `.later` and `query.system` are left out.
 
 #include "world.hpp"
@@ -22,7 +22,8 @@ double kill(Sampler &s, int n) {
     make_full(w, n);
 
     s.time(n, [&] {
-        for (auto t : things) w.destroy(t);
+        for (auto t : things)
+            w.destroy(t);
     });
 
     return count_alive(w);
@@ -35,7 +36,8 @@ double add_tag(Sampler &s, int n) {
     make_full(w, n);
 
     s.time(n, [&] {
-        for (auto t : things) w.emplace<Tag>(t);
+        for (auto t : things)
+            w.emplace<Tag>(t);
     });
 
     return double(w.storage<Tag>().size());
@@ -44,10 +46,12 @@ double add_tag(Sampler &s, int n) {
 double remove_tag(Sampler &s, int n) {
     World w;
     make_full(w, n);
-    for (auto t : things) w.emplace<Tag>(t);
+    for (auto t : things)
+        w.emplace<Tag>(t);
 
     s.time(n, [&] {
-        for (auto t : things) w.remove<Tag>(t);
+        for (auto t : things)
+            w.remove<Tag>(t);
     });
 
     return double(w.storage<Tag>().size());
@@ -59,7 +63,8 @@ double add_d(Sampler &s, int n) {
     spawn<A, B, C>(w, n);
 
     s.time(n, [&] {
-        for (auto t : things) w.emplace<D>(t);
+        for (auto t : things)
+            w.emplace<D>(t);
     });
 
     return sum_x<D>(w);
@@ -70,7 +75,8 @@ double remove_d(Sampler &s, int n) {
     make_full(w, n);
 
     s.time(n, [&] {
-        for (auto t : things) w.remove<D>(t);
+        for (auto t : things)
+            w.remove<D>(t);
     });
 
     return double(w.storage<D>().size());
@@ -100,29 +106,28 @@ double uniform(Sampler &s, int n) {
 double exclude(Sampler &s, int n) {
     World w;
     make_full(w, n);
-    for (int i = 0; i < n; i += 2) w.emplace<Tag>(things[i]);
+    for (int i = 0; i < n; i += 2)
+        w.emplace<Tag>(things[i]);
 
     s.repeat(n, [&] { query<B>(w, entt::exclude<Tag>); });
 
     return sum_x<A>(w);
 }
 
-template <int Permille>
 double sparse(Sampler &s, int n) {
     World w;
-    make_sparse(w, n, Permille);
+    make_sparse(w, n, 100);
 
     s.repeat(n, [&] { query<B>(w); });
 
     return sum_x<A>(w);
 }
 
-template <typename... Rest>
 double fragmented(Sampler &s, int n) {
     World w;
     make_fragmented(w, n);
 
-    s.repeat(n, [&] { query<Rest...>(w); });
+    s.repeat(n, [&] { query<B>(w); });
 
     return sum_x<A>(w);
 }
@@ -132,7 +137,8 @@ double baseline(Sampler &s, int n) {
     make_full(w, n);
 
     s.repeat(n, [&] {
-        for (auto &a : w.storage<A>()) a.x += 1;
+        for (auto &a : w.storage<A>())
+            a.x += 1;
     });
 
     return sum_x<A>(w);
@@ -140,24 +146,19 @@ double baseline(Sampler &s, int n) {
 
 // >--------------------------------------------------------------------- Access
 
-// The j-th entity in spawn order, or in shuffled order. rand is a compile-time
-// constant at every call, so the branch folds away.
-entity handle(bool rand, int j) { return rand ? things[perm[j]] : things[j]; }
-
-template <bool Rand>
 double get_1(Sampler &s, int n) {
     World w;
     make_full(w, n);
 
     double sum = 0;
     s.repeat(n, [&] {
-        for (int j = 0; j < n; j++) sum += w.try_get<A>(handle(Rand, j))->x;
+        for (int j = 0; j < n; j++)
+            sum += w.try_get<A>(things[perm[j]])->x;
     });
 
     return sum;
 }
 
-template <bool Rand>
 double get_4(Sampler &s, int n) {
     World w;
     make_full(w, n);
@@ -165,7 +166,7 @@ double get_4(Sampler &s, int n) {
     double sum = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++) {
-            auto [a, b, c, d] = w.try_get<A, B, C, D>(handle(Rand, j));
+            auto [a, b, c, d] = w.try_get<A, B, C, D>(things[perm[j]]);
             sum += a->x + b->x + c->x + d->x;
         }
     });
@@ -173,40 +174,41 @@ double get_4(Sampler &s, int n) {
     return sum;
 }
 
-template <bool Rand>
 double write_1(Sampler &s, int n) {
     World w;
     make_full(w, n);
 
     s.repeat(n, [&] {
-        for (int j = 0; j < n; j++) w.get<A>(handle(Rand, j)).x += 1;
+        for (int j = 0; j < n; j++)
+            w.get<A>(things[perm[j]]).x += 1;
     });
 
     return sum_x<A>(w);
 }
 
-template <bool Rand>
 double has(Sampler &s, int n) {
     World w;
     make_sparse(w, n, 500);
 
     double count = 0;
     s.repeat(n, [&] {
-        for (int j = 0; j < n; j++) count += w.all_of<B>(handle(Rand, j));
+        for (int j = 0; j < n; j++)
+            count += w.all_of<B>(things[perm[j]]);
     });
 
     return count;
 }
 
-template <bool Rand>
 double alive(Sampler &s, int n) {
     World w;
     make_full(w, n);
-    for (int i = 0; i < n; i += 2) w.destroy(things[i]);
+    for (int i = 0; i < n; i += 2)
+        w.destroy(things[i]);
 
     double count = 0;
     s.repeat(n, [&] {
-        for (int j = 0; j < n; j++) count += w.valid(handle(Rand, j));
+        for (int j = 0; j < n; j++)
+            count += w.valid(things[perm[j]]);
     });
 
     return count;
@@ -216,6 +218,7 @@ double alive(Sampler &s, int n) {
 
 constexpr int FRAMES = 100;
 
+// Kills 1% of the entities, respawns them with A–D, runs the A,B query.
 void churn_frame(World &w, int n, int frame) {
     int per = n / FRAMES;
     int first = frame * per;
@@ -234,7 +237,7 @@ void churn_frame(World &w, int n, int frame) {
     query<B>(w);
 }
 
-double churn_frames(Sampler &s, int n) {
+double churn(Sampler &s, int n) {
     World w;
     make_full(w, n);
 
@@ -250,7 +253,29 @@ double churn_after(Sampler &s, int n) {
     make_full(w, n);
     for (int frame = 0; frame < FRAMES; frame++) churn_frame(w, n, frame);
 
-    s.repeat(n, [&] { query<B>(w); });
+    s.repeat(n, [&] { query<B, C, D>(w); });
+
+    return sum_x<A>(w);
+}
+
+// Each frame tags a window of 10% of the entities and untags the previous window, then runs the
+// A,B query without Tag.
+double churn_tag(Sampler &s, int n) {
+    World w;
+    make_full(w, n);
+    int per = n / 10;
+
+    s.time(FRAMES, [&] {
+        for (int frame = 0; frame < FRAMES; frame++) {
+            int first = frame % 10 * per;
+            int last = (frame + 9) % 10 * per;
+            if (frame > 0)
+                for (int j = last; j < last + per; j++) w.remove<Tag>(things[perm[j]]);
+            for (int j = first; j < first + per; j++) w.emplace<Tag>(things[perm[j]]);
+
+            query<B>(w, entt::exclude<Tag>);
+        }
+    });
 
     return sum_x<A>(w);
 }
@@ -260,9 +285,6 @@ double churn_after(Sampler &s, int n) {
 std::vector<Case> flat_cases() {
     return {
         {"lifecycle", "spawn.0", spawn_case<>},
-        {"lifecycle", "spawn.1", spawn_case<A>},
-        {"lifecycle", "spawn.2", spawn_case<A, B>},
-        {"lifecycle", "spawn.3", spawn_case<A, B, C>},
         {"lifecycle", "spawn.4", spawn_case<A, B, C, D>},
         {"lifecycle", "kill", kill},
 
@@ -272,29 +294,20 @@ std::vector<Case> flat_cases() {
         {"structure", "remove.D", remove_d},
 
         {"query", "uniform.1", uniform<>},
-        {"query", "uniform.2", uniform<B>},
-        {"query", "uniform.3", uniform<B, C>},
         {"query", "uniform.4", uniform<B, C, D>},
         {"query", "exclude", exclude},
-        {"query", "sparse.10", sparse<10>},
-        {"query", "sparse.100", sparse<100>},
-        {"query", "sparse.500", sparse<500>},
-        {"query", "fragmented.1", fragmented<>},
-        {"query", "fragmented.2", fragmented<B>},
+        {"query", "sparse", sparse},
+        {"query", "fragmented", fragmented},
         {"query", "baseline", baseline},
 
-        {"access", "get.1.seq", get_1<false>},
-        {"access", "get.1.rand", get_1<true>},
-        {"access", "get.4.seq", get_4<false>},
-        {"access", "get.4.rand", get_4<true>},
-        {"access", "write.1.seq", write_1<false>},
-        {"access", "write.1.rand", write_1<true>},
-        {"access", "has.seq", has<false>},
-        {"access", "has.rand", has<true>},
-        {"access", "alive.seq", alive<false>},
-        {"access", "alive.rand", alive<true>},
+        {"access", "get.1", get_1},
+        {"access", "get.4", get_4},
+        {"access", "write.1", write_1},
+        {"access", "has", has},
+        {"access", "alive", alive},
 
-        {"churn", "frames", churn_frames},
+        {"churn", "frames", churn},
         {"churn", "after", churn_after},
+        {"churn", "tag", churn_tag},
     };
 }

@@ -1,4 +1,4 @@
-// EnTT setups shared by the flat and hierarchy cases.
+// EnTT setups shared by the flat cases. EnTT has no hierarchy, so it sits those out.
 #pragma once
 
 #include <entt/entt.hpp>
@@ -16,7 +16,6 @@ using entt::entity;
 inline std::vector<entity> things;
 
 std::vector<Case> flat_cases();
-std::vector<Case> hierarchy_cases();
 
 // >---------------------------------------------------------------------- Setup
 
@@ -26,8 +25,6 @@ inline void make_empty(World &w) {
     w.storage<C>();
     w.storage<D>();
     w.storage<Tag>();
-    w.storage<Local>();
-    w.storage<Global>();
 }
 
 template <typename... P>

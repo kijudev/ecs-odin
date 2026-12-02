@@ -4,12 +4,12 @@ Entities are things, components are parts, resources are stashes and systems sta
 
 ## Layout
 
-| Path                      | What                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| [`ecs`](ecs/README.md)    | The library: handles, things, parts, stashes, queries, command buffers, the world. |
-| `tests`                   | Tests. They should fail when something breaks, so run them.                        |
-| `src`                     | Sandbox. Poke things here.                                                         |
-| [`bench`](bench/CASES.md) | Benchmarks against EnTT and flecs.                                                 |
+| Path                       | What                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| [`ecs`](ecs/README.md)     | The library: handles, things, parts, stashes, queries, command buffers, the world. |
+| `tests`                    | Tests. They should fail when something breaks, so run them.                        |
+| `src`                      | Sandbox. Poke things here.                                                         |
+| [`bench`](bench/README.md) | Benchmarks against EnTT and flecs.                                                 |
 
 ## Dependencies
 

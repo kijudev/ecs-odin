@@ -139,10 +139,9 @@ double exclude(Sampler &s, int n) {
     return sum_x<A>(w);
 }
 
-template <int Permille>
 double sparse(Sampler &s, int n) {
     World w;
-    make_sparse(w, n, Permille);
+    make_sparse(w, n, 100);
     auto q = w.query<A, const B>();
 
     s.repeat(n, [&] { run_query(q); });
@@ -150,11 +149,10 @@ double sparse(Sampler &s, int n) {
     return sum_x<A>(w);
 }
 
-template <typename... Rest>
 double fragmented(Sampler &s, int n) {
     World w;
     make_fragmented(w, n);
-    auto q = w.query<A, const Rest...>();
+    auto q = w.query<A, const B>();
 
     s.repeat(n, [&] { run_query(q); });
 
@@ -173,9 +171,6 @@ double system(Sampler &s, int n) {
 
 // >--------------------------------------------------------------------- Access
 
-flecs::entity handle(bool rand, int j) { return rand ? things[perm[j]] : things[j]; }
-
-template <bool Rand>
 double get_1(Sampler &s, int n) {
     World w;
     make_full(w, n);
@@ -183,13 +178,12 @@ double get_1(Sampler &s, int n) {
     double sum = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++)
-            sum += handle(Rand, j).try_get<A>()->x;
+            sum += things[perm[j]].try_get<A>()->x;
     });
 
     return sum;
 }
 
-template <bool Rand>
 double get_4(Sampler &s, int n) {
     World w;
     make_full(w, n);
@@ -197,7 +191,7 @@ double get_4(Sampler &s, int n) {
     double sum = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++) {
-            handle(Rand, j).get([&](const A &a, const B &b, const C &c, const D &d) {
+            things[perm[j]].get([&](const A &a, const B &b, const C &c, const D &d) {
                 sum += a.x + b.x + c.x + d.x;
             });
         }
@@ -206,20 +200,18 @@ double get_4(Sampler &s, int n) {
     return sum;
 }
 
-template <bool Rand>
 double write_1(Sampler &s, int n) {
     World w;
     make_full(w, n);
 
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++)
-            handle(Rand, j).get_mut<A>().x += 1;
+            things[perm[j]].get_mut<A>().x += 1;
     });
 
     return sum_x<A>(w);
 }
 
-template <bool Rand>
 double has(Sampler &s, int n) {
     World w;
     make_sparse(w, n, 500);
@@ -227,13 +219,12 @@ double has(Sampler &s, int n) {
     double count = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++)
-            count += handle(Rand, j).has<B>();
+            count += things[perm[j]].has<B>();
     });
 
     return count;
 }
 
-template <bool Rand>
 double alive(Sampler &s, int n) {
     World w;
     make_full(w, n);
@@ -243,7 +234,7 @@ double alive(Sampler &s, int n) {
     double count = 0;
     s.repeat(n, [&] {
         for (int j = 0; j < n; j++)
-            count += handle(Rand, j).is_alive();
+            count += things[perm[j]].is_alive();
     });
 
     return count;
@@ -253,6 +244,7 @@ double alive(Sampler &s, int n) {
 
 constexpr int FRAMES = 100;
 
+// Kills 1% of the entities, respawns them with A–D, runs the A,B query.
 void churn_frame(World &w, flecs::query<A, const B> &q, int n, int frame) {
     int per = n / FRAMES;
     int first = frame * per;
@@ -266,7 +258,7 @@ void churn_frame(World &w, flecs::query<A, const B> &q, int n, int frame) {
     run_query(q);
 }
 
-double churn_frames(Sampler &s, int n) {
+double churn(Sampler &s, int n) {
     World w;
     make_full(w, n);
     auto q = w.query<A, const B>();
@@ -285,8 +277,34 @@ double churn_after(Sampler &s, int n) {
     auto q = w.query<A, const B>();
     for (int frame = 0; frame < FRAMES; frame++)
         churn_frame(w, q, n, frame);
+    auto q4 = w.query<A, const B, const C, const D>();
 
-    s.repeat(n, [&] { run_query(q); });
+    s.repeat(n, [&] { run_query(q4); });
+
+    return sum_x<A>(w);
+}
+
+// Each frame tags a window of 10% of the entities and untags the previous window, then runs the
+// A,B query without Tag.
+double churn_tag(Sampler &s, int n) {
+    World w;
+    make_full(w, n);
+    auto q = w.query_builder<A, const B>().without<Tag>().build();
+    int per = n / 10;
+
+    s.time(FRAMES, [&] {
+        for (int frame = 0; frame < FRAMES; frame++) {
+            int first = frame % 10 * per;
+            int last = (frame + 9) % 10 * per;
+            if (frame > 0)
+                for (int j = last; j < last + per; j++)
+                    things[perm[j]].remove<Tag>();
+            for (int j = first; j < first + per; j++)
+                things[perm[j]].add<Tag>();
+
+            run_query(q);
+        }
+    });
 
     return sum_x<A>(w);
 }
@@ -296,9 +314,6 @@ double churn_after(Sampler &s, int n) {
 std::vector<Case> flat_cases() {
     return {
         {"lifecycle", "spawn.0", spawn_case<>},
-        {"lifecycle", "spawn.1", spawn_case<A>},
-        {"lifecycle", "spawn.2", spawn_case<A, B>},
-        {"lifecycle", "spawn.3", spawn_case<A, B, C>},
         {"lifecycle", "spawn.4", spawn_case<A, B, C, D>},
         {"lifecycle", "kill", kill},
         {"lifecycle", "kill.later", kill_later},
@@ -310,29 +325,20 @@ std::vector<Case> flat_cases() {
         {"structure", "remove.D", remove_d},
 
         {"query", "uniform.1", uniform<>},
-        {"query", "uniform.2", uniform<B>},
-        {"query", "uniform.3", uniform<B, C>},
         {"query", "uniform.4", uniform<B, C, D>},
         {"query", "exclude", exclude},
-        {"query", "sparse.10", sparse<10>},
-        {"query", "sparse.100", sparse<100>},
-        {"query", "sparse.500", sparse<500>},
-        {"query", "fragmented.1", fragmented<>},
-        {"query", "fragmented.2", fragmented<B>},
+        {"query", "sparse", sparse},
+        {"query", "fragmented", fragmented},
         {"query", "system", system},
 
-        {"access", "get.1.seq", get_1<false>},
-        {"access", "get.1.rand", get_1<true>},
-        {"access", "get.4.seq", get_4<false>},
-        {"access", "get.4.rand", get_4<true>},
-        {"access", "write.1.seq", write_1<false>},
-        {"access", "write.1.rand", write_1<true>},
-        {"access", "has.seq", has<false>},
-        {"access", "has.rand", has<true>},
-        {"access", "alive.seq", alive<false>},
-        {"access", "alive.rand", alive<true>},
+        {"access", "get.1", get_1},
+        {"access", "get.4", get_4},
+        {"access", "write.1", write_1},
+        {"access", "has", has},
+        {"access", "alive", alive},
 
-        {"churn", "frames", churn_frames},
+        {"churn", "frames", churn},
         {"churn", "after", churn_after},
+        {"churn", "tag", churn_tag},
     };
 }

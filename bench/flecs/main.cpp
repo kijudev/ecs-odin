@@ -1,4 +1,4 @@
-// flecs implementation of CASES.md. Run with: just flecs
+// flecs implementation of README.md. Run with: just flecs
 
 #include "memory.hpp"
 #include "world.hpp"

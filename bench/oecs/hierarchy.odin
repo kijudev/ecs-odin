@@ -1,15 +1,11 @@
 package bench
 
-import "core:strings"
-
 import ecs "../../ecs"
 
 // >-------------------------------------------------------------------- Helpers
 
-attach_all :: proc(w: ^World, $shape: Shape, n: int) {
-	for i in 0 ..< n {
-		if p := parent_of(shape, i); p >= 0 do ecs.attach_now(w, .Transform, things[i], things[p])
-	}
+attach_all :: proc(w: ^World, n: int) {
+	for i in 1 ..< n do ecs.attach_now(w, .Transform, things[i], things[parent_of(i)])
 }
 
 propagate :: proc(w: ^World) {
@@ -27,9 +23,9 @@ make_nodes :: proc(w: ^World, n: int) {
 	spawn(w, n, {.Local, .Global})
 }
 
-make_shape :: proc(w: ^World, $shape: Shape, n: int) {
+make_tree :: proc(w: ^World, n: int) {
 	make_nodes(w, n)
-	attach_all(w, shape, n)
+	attach_all(w, n)
 	ecs.world_rebuild_hierarchy(w, .Transform)
 }
 
@@ -49,45 +45,25 @@ count_children :: proc(w: ^World) -> f64 {
 
 // >---------------------------------------------------------------------- Cases
 
-attach_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+// attach and reparent time the rebuild too: oecs needs it before ordered iteration, while flecs
+// keeps its order up to date as it goes.
+
+attach_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_nodes(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for timed(s, n - count_roots(shape, n)) do attach_all(&w, shape, n)
-
-	return count_children(&w)
-}
-
-attach_later_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
-	w: World
-	make_nodes(&w, n)
-	defer ecs.world_destroy(&w)
-
-	for timed(s, n - count_roots(shape, n)) {
-		for i in 0 ..< n {
-			if p := parent_of(shape, i); p >= 0 do ecs.attach_later(&w, .Transform, things[i], things[p])
-		}
-		ecs.world_apply(&w)
+	for timed(s, n - 1) {
+		attach_all(&w, n)
+		ecs.world_rebuild_hierarchy(&w, .Transform)
 	}
 
 	return count_children(&w)
 }
 
-rebuild_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+propagate_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_nodes(&w, n)
-	defer ecs.world_destroy(&w)
-	attach_all(&w, shape, n)
-
-	for timed(s, n) do ecs.world_rebuild_hierarchy(&w, .Transform)
-
-	return 0
-}
-
-propagate_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
-	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
 	for repeated(s, n) do propagate(&w)
@@ -95,24 +71,24 @@ propagate_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
 	return global_sum(&w)
 }
 
-parent_case :: proc(s: ^Sampler, n: int, $shape: Shape, $rand: bool) -> f64 {
+parent_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
 	count: f64
 	for repeated(s, n) {
 		for j in 0 ..< n {
-			if ecs.get_parent(&w, .Transform, handle(rand, j)) != ecs.THING_NIL do count += 1
+			if ecs.get_parent(&w, .Transform, things[perm[j]]) != ecs.THING_NIL do count += 1
 		}
 	}
 
 	return count
 }
 
-children_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+children_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
 	count: f64
@@ -126,42 +102,36 @@ children_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
 	return count
 }
 
-reparent_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+reparent_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 	propagate(&w)
 
 	for timed(s, n / 10) {
 		for j in 0 ..< n / 10 {
-			if c := perm[j]; c > 0 {
-				ecs.attach_now(&w, .Transform, things[c], things[reparent_target(shape, c)])
-			}
+			if c := perm[j]; c > 0 do ecs.attach_now(&w, .Transform, things[c], things[0])
 		}
+		ecs.world_rebuild_hierarchy(&w, .Transform)
 	}
 
-	ecs.world_rebuild_hierarchy(&w, .Transform)
 	propagate(&w)
 	return global_sum(&w)
 }
 
-kill_whole_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+kill_whole_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for timed(s, n) {
-		for i in 0 ..< n {
-			if parent_of(shape, i) < 0 do ecs.kill_tree_now(&w, .Transform, things[i])
-		}
-	}
+	for timed(s, n) do ecs.kill_tree_now(&w, .Transform, things[0])
 
 	return count_alive(&w)
 }
 
-kill_small_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
+kill_small_case :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
-	make_shape(&w, shape, n)
+	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n / 100) {
@@ -171,61 +141,48 @@ kill_small_case :: proc(s: ^Sampler, n: int, $shape: Shape) -> f64 {
 	return count_alive(&w)
 }
 
-// >---------------------------------------------------------------------- Cases
+// Each frame kills the subtrees of N / 10000 entities, replaces each with a fresh leaf under its
+// old parent (or the root, if that died too), then rebuilds and propagates.
+churn_case :: proc(s: ^Sampler, n: int) -> f64 {
+	w: World
+	make_tree(&w, n)
+	defer ecs.world_destroy(&w)
+	propagate(&w)
+	per := n / 10000
 
-shape_cases :: proc($shape: Shape, name: string) -> [10]Case {
-	n :: proc(prefix, name: string) -> string {return strings.concatenate({prefix, name})}
+	for timed(s, FRAMES) {
+		for frame in 0 ..< FRAMES {
+			for j in frame * per ..< (frame + 1) * per {
+				c := perm[j]
+				if c == 0 do continue
 
-	return {
-		{
-			"hierarchy",
-			n("attach.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return attach_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("attach.later.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return attach_later_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("rebuild.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return rebuild_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("propagate.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return propagate_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("parent.seq.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, false)},
-		},
-		{
-			"hierarchy",
-			n("parent.rand.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return parent_case(s, n, shape, true)},
-		},
-		{
-			"hierarchy",
-			n("children.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return children_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("reparent.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return reparent_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("kill.whole.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return kill_whole_case(s, n, shape)},
-		},
-		{
-			"hierarchy",
-			n("kill.small.", name),
-			proc(s: ^Sampler, n: int) -> f64 {return kill_small_case(s, n, shape)},
-		},
+				if ecs.is_alive(&w, things[c]) do ecs.kill_tree_now(&w, .Transform, things[c])
+
+				parent := things[parent_of(c)]
+				if !ecs.is_alive(&w, parent) do parent = things[0]
+
+				t := ecs.spawn(&w)
+				ecs.set_now(&w, t, .Local, LOCAL)
+				ecs.set_now(&w, t, .Global, Vec2{})
+				ecs.attach_now(&w, .Transform, t, parent)
+				things[c] = t
+			}
+
+			ecs.world_rebuild_hierarchy(&w, .Transform)
+			propagate(&w)
+		}
 	}
+
+	return global_sum(&w)
+}
+
+hierarchy_cases := []Case {
+	{"hierarchy", "attach", attach_case},
+	{"hierarchy", "propagate", propagate_case},
+	{"hierarchy", "parent", parent_case},
+	{"hierarchy", "children", children_case},
+	{"hierarchy", "reparent", reparent_case},
+	{"hierarchy", "kill.whole", kill_whole_case},
+	{"hierarchy", "kill.small", kill_small_case},
+	{"hierarchy", "churn", churn_case},
 }

@@ -5,12 +5,7 @@ main :: proc() {
 
 	cases := make([dynamic]Case)
 	append(&cases, ..flat_cases)
-	tree := shape_cases(.Tree, "tree")
-	forest := shape_cases(.Forest, "forest")
-	chain := shape_cases(.Chain, "chain")
-	append(&cases, ..tree[:])
-	append(&cases, ..forest[:])
-	append(&cases, ..chain[:])
+	append(&cases, ..hierarchy_cases)
 
 	run("oecs", cases[:])
 }

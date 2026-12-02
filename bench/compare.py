@@ -4,17 +4,16 @@ import csv
 import sys
 from collections import defaultdict
 
-LIBS = ["oecs", "entt", "flecs", "flecs-parent"]
+LIBS = ["oecs", "entt", "flecs"]
 
 MEMORY = [
     ("empty world", "lifecycle.spawn.0", "live", False),
     ("spawn 4 parts (peak)", "lifecycle.spawn.4", "peak", True),
     ("full (A-D)", "query.uniform.4", "live", True),
-    ("sparse 10%", "query.sparse.100", "live", True),
-    ("fragmented", "query.fragmented.1", "live", True),
+    ("sparse 10%", "query.sparse", "live", True),
+    ("fragmented", "query.fragmented", "live", True),
     ("after churn", "churn.after", "live", True),
-    ("tree", "hierarchy.propagate.tree", "live", True),
-    ("forest", "hierarchy.propagate.forest", "live", True),
+    ("tree", "hierarchy.propagate", "live", True),
 ]
 
 
@@ -29,19 +28,27 @@ def load(paths):
     return rows
 
 
+def sig3(x):
+    """x with 3 significant digits, e.g. 1.23, 12.3, 123."""
+    return f"{x:.2f}" if x < 10 else f"{x:.1f}" if x < 100 else f"{x:.0f}"
+
+
 def fmt_ns(ns):
-    if ns < 10:
-        return f"{ns:.2f}"
-    if ns < 100:
-        return f"{ns:.1f}"
-    return f"{ns:,.0f}"
+    for unit in ["ns", "µs", "ms"]:
+        if ns < 1000:
+            return f"{sig3(ns)} {unit}"
+        ns /= 1000
+    return f"{sig3(ns)} s"
 
 
 def fmt_bytes(b):
-    for unit in ["B", "KB", "MB", "GB"]:
-        if b < 1024 or unit == "GB":
-            return f"{b:.0f} {unit}" if unit == "B" else f"{b:.1f} {unit}"
+    if b < 1024:
+        return f"{b:.1f} B" if b != int(b) else f"{b:.0f} B"
+    for unit in ["KB", "MB"]:
         b /= 1024
+        if b < 1024:
+            return f"{b:.1f} {unit}"
+    return f"{b / 1024:.1f} GB"
 
 
 def table(header, lines):
@@ -71,7 +78,7 @@ def main():
     sizes = sorted({n for n, _ in rows})
     ids = list(dict.fromkeys(i for _, i in rows))  # keeps the binaries' case order
 
-    print("ns/op, median.  * fastest   ~ noisy (MAD > 10%)   ! checksums disagree")
+    print("time per op, median.  * fastest   ~ noisy (MAD > 10%)   ! checksums disagree")
     print(
         "oecs/best: oecs time over the best other library, below 1 means oecs is faster\n"
     )
@@ -83,6 +90,8 @@ def main():
                 groups[i.split(".")[0]].append(i)
 
         for group, group_ids in groups.items():
+            # Libraries that run no case of this group, like EnTT in hierarchy, get no column.
+            group_libs = [lib for lib in libs if any(lib in rows[(n, i)] for i in group_ids)]
             lines = []
             for i in group_ids:
                 by_lib = rows[(n, i)]
@@ -91,7 +100,7 @@ def main():
                 checksums = {float(r["checksum"]) for r in by_lib.values()}
 
                 line = [i.split(".", 1)[1] + (" !" if len(checksums) > 1 else "")]
-                for lib in libs:
+                for lib in group_libs:
                     r = by_lib.get(lib)
                     if not r:
                         line.append("-")
@@ -113,21 +122,21 @@ def main():
                 lines.append(line)
 
             print(f"## {group}, n = {n:,}\n")
-            print(table(["case"] + libs + ["oecs/best"], lines))
+            print(table(["case"] + group_libs + ["oecs/best"], lines))
             print()
 
         lines = []
         for label, i, field, per_entity in MEMORY:
             if (n, i) not in rows:
                 continue
-            line = [label + (" (B/entity)" if per_entity else "")]
+            line = [label + (" per entity" if per_entity else "")]
             for lib in libs:
                 r = rows[(n, i)].get(lib)
                 if not r:
                     line.append("-")
                     continue
                 b = float(r[field + "_bytes"])
-                line.append(f"{b / n:.1f}" if per_entity else fmt_bytes(b))
+                line.append(fmt_bytes(b / n if per_entity else b))
             lines.append(line)
 
         if lines:

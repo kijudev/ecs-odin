@@ -26,36 +26,9 @@ is_sparse :: proc(i, permille: int) -> bool {
 	return hash(u64(i)) % 1000 < u64(permille)
 }
 
-// >---------------------------------------------------------- Hierarchy shapes
+// >------------------------------------------------------------------ Hierarchy
 
-Shape :: enum {
-	Tree,
-	Forest,
-	Chain,
-}
-
-parent_of :: #force_inline proc(shape: Shape, i: int) -> int {
-	switch shape {
-	case .Tree:
-		return i == 0 ? -1 : (i - 1) / 4
-	case .Forest:
-		r := i % 7
-		root := i - r
-		if r == 0 do return -1
-		return r <= 2 ? root : root + 1 + (r - 3) / 2
-	case .Chain:
-		return i % 64 == 0 ? -1 : i - 1
-	}
-	return -1
-}
-
-count_roots :: proc(shape: Shape, n: int) -> int {
-	roots := 0
-	for i in 0 ..< n do if parent_of(shape, i) < 0 do roots += 1
-	return roots
-}
-
-reparent_target :: proc(shape: Shape, c: int) -> int {
-	stride := shape == .Tree ? c : shape == .Forest ? 7 : 64
-	return stride * int(hash(u64(c)) % u64((c - 1) / stride + 1))
+// A tree with 4 children per node: the parent of i is (i - 1) / 4, and 0 is the only root.
+parent_of :: #force_inline proc(i: int) -> int {
+	return i == 0 ? -1 : (i - 1) / 4
 }

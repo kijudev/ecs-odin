@@ -1,4 +1,4 @@
-// The sampling harness, see "Method" in CASES.md. oecs/harness.odin follows the same rules.
+// The sampling harness, see "Method" in README.md. oecs/harness.odin follows the same rules.
 #pragma once
 
 #include <cstdint>
@@ -17,11 +17,10 @@ struct Case {
     std::string group;
     std::string name;
     CaseFn fn;
-    std::string lib = {}; // Overrides the binary's library name, for variants like flecs-parent.
 };
 
 class Sampler {
-  public:
+public:
     // Times fn once. ops is how many operations fn does, for ns/op.
     template <typename F>
     void time(int64_t ops, F &&fn) {
@@ -35,18 +34,18 @@ class Sampler {
     template <typename F>
     void repeat(int64_t ops, F &&fn) {
         begin();
-        for (int i = 0; i < k; i++) fn();
+        for (int i = 0; i < k; i++)
+            fn();
         end(ops, k);
     }
 
-  private:
+private:
     friend int run(const char *, std::span<const Case>, int, char **);
 
     void begin();
     void end(int64_t ops, int runs);
 
-    int k = 1;    // Runs per repeat sample, picked from the warm-up.
-    int runs = 1; // Runs in the last sample: 1 for time, k for repeat.
+    int k = 1; // Runs per repeat sample, picked from the warm-up.
     bool timed = false;
     std::size_t base = 0, live = 0, peak = 0;
     double start_ns = 0, took_ns = 0, ns_per_op = 0;
