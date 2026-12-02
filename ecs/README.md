@@ -285,6 +285,44 @@ the current thing's descendants in O(1) using `ends`. Calling them on a plain qu
 The hot procs are `#force_inline` with bounds checks off only where the index is already known to
 be valid. Inlining matters: without it, every iteration pays for real calls.
 
+# Memory
+
+Back of the napkin, in bytes. `N` is `capacity` (default 65536), `B` is `size_of(bit_set[K])`: 1,
+2, 4, 8 or 16 for up to 8, 16, 32, 64 or 128 kinds. Nothing ever shrinks: resets keep what was
+allocated, and only `world_destroy` frees.
+
+**Inline in `World`, no allocation.** Per-kind arrays live in the struct: about 770 B per kind of
+`K`, most of it the 64-pointer page table of each `Part_Set`. `World` is ~12 KiB for 16 kinds and
+~24 KiB for 32.
+
+**Preallocated by `world_init`**, with `static_allocator`:
+
+- Thing pool: `6 × N` (a 2 B slot and a 4 B free-list entry per thing). 384 KiB.
+- Archetype pool: `B × N`. 64 KiB for up to 8 kinds, 256 KiB for up to 32.
+- Stash pool: `stash_capacity`. 64 KiB.
+- System pool: `56 × S + S²` for `S` = `system_capacity`, the square is the dependency matrix.
+  7.5 KiB for 64 systems, 78 KiB for 256.
+
+That is ~520 KiB for a default world with up to 8 kinds.
+
+**Preallocated by `register_hierarchy`**, with `static_allocator`:
+
+- Each hierarchy: `30 × N` (16 B links, 4 B order, 2 B depth, 4 B end, 4 B position per thing).
+  1.9 MiB. This is the largest fixed cost; lower `capacity` if it is too much.
+
+**Grown during play**, with `dynamic_allocator`:
+
+- Command buffer: `32 × cmd_capacity + cmd_parts_capacity` at init, 12 KiB by default. Roughly
+  doubles when a frame records more, and keeps its peak.
+- Part sets: nothing at `register_part`. Per part kind:
+  - Index pages: 64 KiB (16384 `u32`s), allocated the first time a thing in that index range gets
+    the part. Up to 64 pages, 4 MiB, when things with every index have it.
+  - Packed storage: `(4 + size_of(T)) × capacity`, where the capacity is the count rounded up to a
+    power of two. While growing, the old and new arrays exist at once.
+
+Example: a default world with 4 kinds, one hierarchy and a 16 B part on 1000 things takes 2.4 MiB
+static and 96 KiB dynamic (12 KiB commands, 64 KiB index page, 20 KiB packed).
+
 # API
 
 `api.odin` has the short names (`spawn`, `get_part`, `set_later`, ...). Each one is a proc group
