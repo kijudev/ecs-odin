@@ -27,6 +27,7 @@
             pkgs.clang-tools
             pkgs.clang
             pkgs.python3
+            pkgs.raylib
             (pkgs.samply.overrideAttrs (old: {
               buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
             }))

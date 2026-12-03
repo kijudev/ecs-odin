@@ -14,6 +14,10 @@ run *args: _dir
 build: _dir
     odin build src -debug -out:build/sandbox
 
+# Run an example from examples/, e.g. `just example orbit`. Needs raylib, which `nix develop` provides.
+example name *args: _dir
+    odin run examples/{{ name }} -debug -out:build/{{ name }} -- {{ args }}
+
 # Type-check the ecs package and the tests without building.
 check:
     odin check ecs -no-entry-point
@@ -37,6 +41,7 @@ fmt:
     odinfmt -w ecs
     odinfmt -w tests
     odinfmt -w src
+    odinfmt -w examples
     odinfmt -w bench/oecs
 
 # Delete build output, here and in bench.
