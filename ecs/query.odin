@@ -51,7 +51,7 @@ query_make :: proc(stuff: Stuff($K), include: bit_set[K], exclude: bit_set[K]) -
 		base = base_make(stuff, include, exclude),
 	}
 
-	query_refresh(&query)
+	query_reset(&query)
 	return query
 }
 
@@ -61,7 +61,7 @@ Picks the smallest part set of `include` again and starts the iteration over.
 Asserts:
 - every kind of `include` is a registered part.
 */
-query_refresh :: proc(query: ^Query($K)) {
+query_reset :: proc(query: ^Query($K)) {
 	query.first = find_first_kind(&query.base)
 	query.first_set = &query.stuff.world.part_pool.sets[query.first]
 	query.is_filtered = query.include != {query.first} || query.exclude != {}

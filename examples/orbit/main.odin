@@ -432,7 +432,7 @@ system_collide :: proc(stuff: Stuff) {
 
 	bullets := ecs.query_make(stuff, {.Bullet, .Position, .Shape}, {})
 	for bullet in ecs.query_iter(&bullets) {
-		ecs.query_refresh(&enemies)
+		ecs.query_reset(&enemies)
 		for _ in ecs.query_iter(&enemies) {
 			if !touches(&bullets, &enemies) do continue
 
@@ -444,7 +444,7 @@ system_collide :: proc(stuff: Stuff) {
 
 	shields := ecs.query_make(stuff, {.Shield, .Position, .Shape}, {})
 	for _ in ecs.query_iter(&shields) {
-		ecs.query_refresh(&enemies)
+		ecs.query_reset(&enemies)
 		for _ in ecs.query_iter(&enemies) {
 			if ecs.has(&enemies, .Flash) || !touches(&shields, &enemies) do continue
 			ecs.write_part(&enemies, .Health, Health).value -= 1
@@ -453,7 +453,7 @@ system_collide :: proc(stuff: Stuff) {
 
 	players := ecs.query_make(stuff, {.Player, .Position, .Shape}, {})
 	for _ in ecs.query_iter(&players) {
-		ecs.query_refresh(&enemies)
+		ecs.query_reset(&enemies)
 		for _ in ecs.query_iter(&enemies) {
 			if touches(&players, &enemies) do ecs.write_stash(stuff, .Game, Game).over = true
 		}

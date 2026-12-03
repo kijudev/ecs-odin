@@ -174,7 +174,7 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(collect(&query)), 1)
 	testing.expect_value(t, len(collect(&query)), 0)
 
-	ecs.query_refresh(&query)
+	ecs.query_reset(&query)
 	testing.expect_value(t, len(collect(&query)), 1)
 
 	// Position grows past Velocity, so the refreshed query switches sets.
@@ -186,7 +186,7 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 		ecs.set_now(&world, thing, .Position, Position{})
 	}
 
-	ecs.query_refresh(&query)
+	ecs.query_reset(&query)
 	testing.expect_value(t, query.first, Kind.Velocity)
 	things := collect(&query)
 	testing.expect_value(t, len(things), 2)
@@ -294,7 +294,12 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 	ecs.add_now(&world, d, .Tag)
 
 	// b has no Position and d is excluded, the children of b are still visited.
-	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {.Tag})
+	query := ecs.hierarchy_query_make(
+		ecs.stuff_make_unrestricted(&world),
+		.Transform,
+		{.Position},
+		{.Tag},
+	)
 	expect_collected(t, &query, {a, c, g, e, f})
 
 	// A thing with the parts but outside the hierarchy is never visited.
@@ -323,7 +328,12 @@ hierarchy_query_sees_the_last_rebuild :: proc(t: ^testing.T) {
 	ecs.set_now(&world, late, .Position, Position{})
 	ecs.attach_now(&world, .Transform, late, g)
 
-	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(
+		ecs.stuff_make_unrestricted(&world),
+		.Transform,
+		{.Position},
+		{},
+	)
 	expect_collected(t, &query, {a, d, g, e, f})
 
 	ecs.world_rebuild_hierarchy(&world, .Transform)
@@ -340,7 +350,12 @@ hierarchy_query_reads_parent_and_depth :: proc(t: ^testing.T) {
 	a, b, c, d, e, f, g := build_tree(&world)
 
 	visited := 0
-	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(
+		ecs.stuff_make_unrestricted(&world),
+		.Transform,
+		{.Position},
+		{},
+	)
 	for thing in ecs.hierarchy_query_iter(&query) {
 		visited += 1
 		parent := ecs.get_parent(&query)
@@ -382,7 +397,12 @@ hierarchy_query_skips_subtrees :: proc(t: ^testing.T) {
 	ecs.set_now(&world, b, .Position, Position{})
 
 	things: [dynamic; 16]ecs.Thing
-	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(
+		ecs.stuff_make_unrestricted(&world),
+		.Transform,
+		{.Position},
+		{},
+	)
 
 	// A subtree in the middle of the order, and one that runs to its end.
 	for thing in ecs.hierarchy_query_iter(&query) {
@@ -536,7 +556,12 @@ hierarchy_query_skip_subtree_without_current_thing_asserts :: proc(t: ^testing.T
 	world: World
 	make_world(&world, mem.arena_allocator(&arena))
 
-	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(
+		ecs.stuff_make_unrestricted(&world),
+		.Transform,
+		{.Position},
+		{},
+	)
 
 	testing.expect_assert_message(t, "Query has no current thing.")
 	ecs.hierarchy_query_skip_subtree(&query)
