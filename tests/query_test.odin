@@ -305,7 +305,7 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 	// A thing with the parts but outside the hierarchy is never visited.
 	outside := ecs.spawn(&world)
 	ecs.set_now(&world, outside, .Position, Position{})
-	ecs.hierarchy_query_refresh(&query)
+	ecs.hierarchy_query_reset(&query)
 	expect_collected(t, &query, {a, c, g, e, f})
 }
 
@@ -337,7 +337,7 @@ hierarchy_query_sees_the_last_rebuild :: proc(t: ^testing.T) {
 	expect_collected(t, &query, {a, d, g, e, f})
 
 	ecs.world_rebuild_hierarchy(&world, .Transform)
-	ecs.hierarchy_query_refresh(&query)
+	ecs.hierarchy_query_reset(&query)
 	expect_collected(t, &query, {a, d, g, late, e, f})
 }
 

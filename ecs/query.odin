@@ -160,7 +160,7 @@ hierarchy_query_make :: proc(
 }
 
 /* Starts the iteration over. */
-hierarchy_query_refresh :: proc(query: ^Hierarchy_Query($K)) {
+hierarchy_query_reset :: proc(query: ^Hierarchy_Query($K)) {
 	query.thing = {}
 	query.pos = 0
 }
