@@ -62,7 +62,7 @@ query_yields_things_with_all_and_none_of_without :: proc(t: ^testing.T) {
 	ecs.set_now(&world, pvt, .Velocity, Velocity{})
 	ecs.add_now(&world, pvt, .Tag)
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {.Tag})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {.Tag})
 	things := collect(&query)
 
 	testing.expect_value(t, len(things), 1)
@@ -80,7 +80,7 @@ query_without_nothing_yields_every_match :: proc(t: ^testing.T) {
 	ecs.set_now(&world, a, .Velocity, Velocity{})
 	ecs.set_now(&world, b, .Velocity, Velocity{})
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Velocity}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Velocity}, {})
 	things := collect(&query)
 
 	testing.expect_value(t, len(things), 2)
@@ -103,7 +103,7 @@ query_starts_from_the_smallest_set :: proc(t: ^testing.T) {
 	ecs.set_now(&world, only, .Velocity, Velocity{})
 
 	// Position comes first in Kind, so picking it means the sizes were ignored.
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
 	testing.expect_value(t, query.first, Kind.Velocity)
 
 	things := collect(&query)
@@ -126,7 +126,7 @@ query_reads_the_right_part_when_sets_differ_in_order :: proc(t: ^testing.T) {
 	#reverse for thing, i in things do ecs.set_now(&world, thing, .Velocity, Velocity{f32(i) + 100, 0})
 
 	visited := 0
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
 	for _ in ecs.query_iter(&query) {
 		pos := ecs.get_part(&query, .Position, Position)
 		vel := ecs.get_part(&query, .Velocity, Velocity)
@@ -146,7 +146,7 @@ query_iter_clears_thing_when_done :: proc(t: ^testing.T) {
 	thing := ecs.spawn(&world)
 	ecs.set_now(&world, thing, .Position, Position{})
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
 	got, ok := ecs.query_iter(&query)
 	testing.expect(t, ok)
 	testing.expect_value(t, got, thing)
@@ -169,7 +169,7 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 	ecs.set_now(&world, a, .Velocity, Velocity{})
 
 	// Equal sizes, so the first kind in include wins.
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
 	testing.expect_value(t, query.first, Kind.Position)
 	testing.expect_value(t, len(collect(&query)), 1)
 	testing.expect_value(t, len(collect(&query)), 0)
@@ -206,7 +206,7 @@ query_single_include_still_excludes :: proc(t: ^testing.T) {
 	ecs.set_now(&world, tagged, .Position, Position{})
 	ecs.add_now(&world, tagged, .Tag)
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {.Tag})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {.Tag})
 	things := collect(&query)
 	testing.expect_value(t, len(things), 1)
 	testing.expect(t, contains(things[:], kept))
@@ -227,7 +227,7 @@ query_has_and_get_part_read_the_current_thing :: proc(t: ^testing.T) {
 	b := ecs.spawn(&world)
 	ecs.set_now(&world, b, .Position, Position{3, 4})
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
 	for thing in ecs.query_iter(&query) {
 		pos := ecs.write_part(&query, .Position, Position)
 		testing.expect(t, pos == ecs.world_write_part(&world, thing, .Position, Position))
@@ -294,7 +294,7 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 	ecs.add_now(&world, d, .Tag)
 
 	// b has no Position and d is excluded, the children of b are still visited.
-	query := ecs.hierarchy_query_make(ecs.stuff_make(&world), .Transform, {.Position}, {.Tag})
+	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {.Tag})
 	expect_collected(t, &query, {a, c, g, e, f})
 
 	// A thing with the parts but outside the hierarchy is never visited.
@@ -323,7 +323,7 @@ hierarchy_query_sees_the_last_rebuild :: proc(t: ^testing.T) {
 	ecs.set_now(&world, late, .Position, Position{})
 	ecs.attach_now(&world, .Transform, late, g)
 
-	query := ecs.hierarchy_query_make(ecs.stuff_make(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
 	expect_collected(t, &query, {a, d, g, e, f})
 
 	ecs.world_rebuild_hierarchy(&world, .Transform)
@@ -340,7 +340,7 @@ hierarchy_query_reads_parent_and_depth :: proc(t: ^testing.T) {
 	a, b, c, d, e, f, g := build_tree(&world)
 
 	visited := 0
-	query := ecs.hierarchy_query_make(ecs.stuff_make(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
 	for thing in ecs.hierarchy_query_iter(&query) {
 		visited += 1
 		parent := ecs.get_parent(&query)
@@ -382,7 +382,7 @@ hierarchy_query_skips_subtrees :: proc(t: ^testing.T) {
 	ecs.set_now(&world, b, .Position, Position{})
 
 	things: [dynamic; 16]ecs.Thing
-	query := ecs.hierarchy_query_make(ecs.stuff_make(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
 
 	// A subtree in the middle of the order, and one that runs to its end.
 	for thing in ecs.hierarchy_query_iter(&query) {
@@ -412,7 +412,7 @@ query_with_nothing_asserts :: proc(t: ^testing.T) {
 	make_world(&world, mem.arena_allocator(&arena))
 
 	testing.expect_assert_message(t, "Query needs at least one part to iterate.")
-	ecs.query_make(ecs.stuff_make(&world), {}, {.Tag})
+	ecs.query_make(ecs.stuff_make_unrestricted(&world), {}, {.Tag})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -433,7 +433,7 @@ query_conflicting_parts_asserts :: proc(t: ^testing.T) {
 		t,
 		"Query has conflicting parts: Velocity is in both include and exclude.",
 	)
-	ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {.Velocity, .Tag})
+	ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {.Velocity, .Tag})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -451,7 +451,7 @@ query_unregistered_part_asserts :: proc(t: ^testing.T) {
 	make_world(&world, mem.arena_allocator(&arena))
 
 	testing.expect_assert_message(t, "Part kind Health is not registered.")
-	ecs.query_make(ecs.stuff_make(&world), {.Position, .Health}, {})
+	ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Health}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -471,7 +471,7 @@ query_get_part_without_current_thing_asserts :: proc(t: ^testing.T) {
 	ecs.set_now(&world, thing, .Position, Position{1, 2})
 
 	// Made but never advanced, so there is no current thing yet.
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
 
 	testing.expect_assert_message(t, "Query has no current thing to get part Position from.")
 	ecs.get_part(&query, .Position, Position)
@@ -493,7 +493,7 @@ query_get_part_missing_on_current_thing_asserts :: proc(t: ^testing.T) {
 	thing := ecs.spawn(&world)
 	ecs.set_now(&world, thing, .Position, Position{1, 2})
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
 	_, ok := ecs.query_iter(&query)
 	testing.expect(t, ok)
 
@@ -519,7 +519,7 @@ hierarchy_query_unregistered_kind_asserts :: proc(t: ^testing.T) {
 	make_world(&world, mem.arena_allocator(&arena))
 
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
-	ecs.hierarchy_query_make(ecs.stuff_make(&world), .Inside, {.Position}, {})
+	ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Inside, {.Position}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -536,7 +536,7 @@ hierarchy_query_skip_subtree_without_current_thing_asserts :: proc(t: ^testing.T
 	world: World
 	make_world(&world, mem.arena_allocator(&arena))
 
-	query := ecs.hierarchy_query_make(ecs.stuff_make(&world), .Transform, {.Position}, {})
+	query := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
 
 	testing.expect_assert_message(t, "Query has no current thing.")
 	ecs.hierarchy_query_skip_subtree(&query)

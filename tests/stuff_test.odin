@@ -24,7 +24,7 @@ stuff_spawns_and_kills_in_the_world :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	stuff := ecs.stuff_make(&world)
+	stuff := ecs.stuff_make_unrestricted(&world)
 
 	a := ecs.spawn(stuff)
 	b := ecs.spawn(stuff)
@@ -52,7 +52,7 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	stuff := ecs.stuff_make(&world)
+	stuff := ecs.stuff_make_unrestricted(&world)
 
 	thing, empty := ecs.spawn(stuff), ecs.spawn(stuff)
 	pos := ecs.set_now(stuff, thing, .Position, Position{1, 2})
@@ -86,7 +86,7 @@ stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	stuff := ecs.stuff_make(&world)
+	stuff := ecs.stuff_make_unrestricted(&world)
 
 	a := ecs.spawn(stuff)
 	b := ecs.spawn(stuff)

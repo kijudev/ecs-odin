@@ -9,7 +9,7 @@ attach_all :: proc(w: ^World, n: int) {
 }
 
 propagate :: proc(w: ^World) {
-	q := ecs.hierarchy_query_make(ecs.stuff_make(w), .Transform, {.Local, .Global}, {})
+	q := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(w), .Transform, {.Local, .Global}, {})
 	for _ in ecs.hierarchy_query_iter(&q) {
 		local := ecs.get_part(&q, .Local, Vec2)
 		global := ecs.write_part(&q, .Global, Vec2)

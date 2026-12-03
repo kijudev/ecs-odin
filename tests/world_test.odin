@@ -138,7 +138,7 @@ reset_kills_everything_keeps_registrations :: proc(t: ^testing.T) {
 	again := ecs.world_spawn(&world)
 	testing.expect_value(t, again.idx, thing.idx)
 	ecs.world_add_now(&world, again, .Tag)
-	query := ecs.query_make(ecs.stuff_make(&world), {.Tag}, {.Position})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Tag}, {.Position})
 	got, ok := ecs.query_iter(&query)
 	testing.expect(t, ok)
 	testing.expect_value(t, got, again)

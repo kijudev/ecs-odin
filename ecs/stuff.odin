@@ -12,7 +12,7 @@ init/destroy/reset the world.
 
 A restricted stuff checks `access`: every `_now` and read proc asserts that the kinds it touches
 are declared in its `reads` or `writes`. An unrestricted one, like the zero value or what
-`stuff_make` gives, has full access.
+`stuff_make_unrestricted` gives, has full access.
 */
 Stuff :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	world:         ^World(K),
@@ -26,7 +26,7 @@ Stuff :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 Makes a stuff for the world with full access. Systems get one from the world when they run, limited
 to what they declared.
 */
-stuff_make :: proc(world: ^World($K)) -> Stuff(K) {
+stuff_make_unrestricted :: proc(world: ^World($K)) -> Stuff(K) {
 	return Stuff(K){world = world}
 }
 

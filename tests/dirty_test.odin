@@ -328,14 +328,14 @@ query_writes_mark_only_the_things_written :: proc(t: ^testing.T) {
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 	ecs.clear_dirties(&world)
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
 	for thing in ecs.query_iter(&query) {
 		_ = ecs.get_part(&query, .Velocity, Velocity)
 		if thing == a do ecs.write_part(&query, .Position, Position).x = 1
 	}
 
 	hierarchy_query := ecs.hierarchy_query_make(
-		ecs.stuff_make(&world),
+		ecs.stuff_make_unrestricted(&world),
 		.Transform,
 		{.Velocity},
 		{},
@@ -491,7 +491,7 @@ unmarked_and_unchecked_writes_do_not_mark :: proc(t: ^testing.T) {
 	_ = ecs.write_parts_unmarked(&world, .Velocity, Velocity)
 	_ = ecs.write_parts_unchecked(&world, .Velocity, Velocity)
 
-	query := ecs.query_make(ecs.stuff_make(&world), {.Position}, {})
+	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
 	for _ in ecs.query_iter(&query) {
 		ecs.write_part_unmarked(&query, .Position, Position).y = 1
 		ecs.write_part_unchecked(&query, .Position, Position).y = 2

@@ -728,7 +728,7 @@ last run.
 world_run_sync :: proc(world: ^World($K)) {
 	pool := &world.system_pool
 	if pool.graph.system_count != pool.count do system_pool_build_graph(pool)
-	system_pool_run_sync(pool, stuff_make(world))
+	system_pool_run_sync(pool, stuff_make_unrestricted(world))
 }
 
 // >------------------------------------------------------------------ Internals
