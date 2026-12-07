@@ -14,7 +14,8 @@ Part_Set_Indices :: Paged_Array(Part_Idx, PART_SET_PAGE_COUNT, PART_SET_PAGE_SIZ
 Stores the parts of one kind as a sparse set: `indices` maps `thing.idx` to a slot in the packed
 `things` and `parts_data` arrays. The part type is erased, only its size and alignment are kept.
 Removing moves the last part into the hole, so the order of parts changes; part_set_permute
-reorders them on purpose.
+reorders them on purpose, gathering into `spare_things` and `spare_parts` and swapping them in.
+The spares are only allocated by the first permute.
 */
 Part_Set :: struct {
 	part_size:      int,
@@ -24,6 +25,8 @@ Part_Set :: struct {
 	parts_data:     []byte,
 	parts_capacity: int,
 	parts_size:     int,
+	spare_things:   []Thing,
+	spare_parts:    []byte,
 	destroy_proc:   proc(part: rawptr),
 	allocator:      mem.Allocator,
 }
@@ -68,6 +71,8 @@ part_set_init :: proc(
 		parts_data     = nil,
 		parts_capacity = 0,
 		parts_size     = 0,
+		spare_things   = nil,
+		spare_parts    = nil,
 		destroy_proc   = destroy,
 		allocator      = allocator,
 	}
@@ -85,6 +90,8 @@ part_set_destroy :: proc(set: ^Part_Set) {
 
 	delete(set.things, set.allocator)
 	delete(set.parts_data, set.allocator)
+	delete(set.spare_things, set.allocator)
+	delete(set.spare_parts, set.allocator)
 	set^ = Part_Set{}
 }
 
@@ -237,38 +244,26 @@ part_set_get_things :: proc(set: ^Part_Set) -> []Thing {
 
 /*
 Reorders the parts so the part at slot `order[i]` moves to slot `i`. Gathers the things and parts
-into the spare slices, swaps them with the set's own and rewrites the indices: the spares get the
-old slices back. `order` has to be a permutation, duplicates are not caught and lose parts.
+into the spares, swaps them with the set's own and rewrites the indices, so every part is copied
+once. `order` has to be a permutation, duplicates are not caught and lose parts.
 
-The spares have to be exactly as long as the set's capacity and allocated with the set's
-allocator, aligned to the part: the set resizes and frees them as its own from now on.
+The first permute, and the first after the set grew, allocates the spares: a second copy of the
+things and parts, kept until destroy.
 
 Asserts:
 - `order` has one entry per part, each less than the part count.
-- the spares are as long as the set's capacity.
 */
-part_set_permute :: proc(
-	set: ^Part_Set,
-	order: []Part_Idx,
-	spare_things: ^[]Thing,
-	spare_parts: ^[]byte,
-) {
+part_set_permute :: proc(set: ^Part_Set, order: []Part_Idx) {
 	fmt.assertf(
 		len(order) == set.parts_size,
 		"Part set permutation has %v entries, the set has %v parts.",
 		len(order),
 		set.parts_size,
 	)
-	fmt.assertf(
-		len(spare_things) == set.parts_capacity &&
-		len(spare_parts) == set.parts_capacity * set.part_size,
-		"Part set spares hold %v things and %v bytes, the set needs %v things and %v bytes.",
-		len(spare_things),
-		len(spare_parts),
-		set.parts_capacity,
-		set.parts_capacity * set.part_size,
-	)
 
+	spares_fit(set)
+
+	size := set.part_size
 	for src, dst in order {
 		fmt.assertf(
 			int(src) < set.parts_size,
@@ -277,15 +272,14 @@ part_set_permute :: proc(
 			set.parts_size,
 		)
 
-		spare_things[dst] = set.things[src]
-		if set.part_size > 0 {
-			size := set.part_size
-			copy(spare_parts[dst * size:][:size], set.parts_data[int(src) * size:][:size])
+		set.spare_things[dst] = set.things[src]
+		if size > 0 {
+			copy(set.spare_parts[dst * size:][:size], set.parts_data[int(src) * size:][:size])
 		}
 	}
 
-	set.things, spare_things^ = spare_things^, set.things
-	set.parts_data, spare_parts^ = spare_parts^, set.parts_data
+	set.things, set.spare_things = set.spare_things, set.things
+	set.parts_data, set.spare_parts = set.spare_parts, set.parts_data
 
 	for thing, idx in set.things[:set.parts_size] {
 		paged_array_set_unchecked(&set.indices, int(thing.idx), Part_Idx(idx + 1))
@@ -591,6 +585,27 @@ parts_get_unchecked :: #force_inline proc(set: ^Part_Set, idx: int) -> rawptr {
 
 	offset := uintptr(idx * set.part_size)
 	return rawptr(uintptr(raw_data(set.parts_data)) + offset)
+}
+
+@(private = "file")
+spares_fit :: proc(set: ^Part_Set) {
+	// Capacity only grows and the gather overwrites everything, so there is nothing to keep.
+	if len(set.spare_things) != set.parts_capacity {
+		delete(set.spare_things, set.allocator)
+
+		things, err := make([]Thing, set.parts_capacity, set.allocator)
+		if err != nil do panic("Failed to allocate memory for part set.")
+		set.spare_things = things
+	}
+
+	size := set.parts_capacity * set.part_size
+	if len(set.spare_parts) != size {
+		delete(set.spare_parts, set.allocator)
+
+		data, err := mem.alloc_bytes_non_zeroed(size, set.part_align, set.allocator)
+		if err != nil do panic("Failed to allocate memory for part set.")
+		set.spare_parts = data
+	}
 }
 
 @(private = "file")

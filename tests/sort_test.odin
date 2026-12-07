@@ -317,7 +317,7 @@ sort_unsortable_kind_asserts :: proc(t: ^testing.T) {
 }
 
 @(test)
-sort_with_another_allocator_asserts :: proc(t: ^testing.T) {
+sort_packed_without_keys_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
@@ -331,16 +331,18 @@ sort_with_another_allocator_asserts :: proc(t: ^testing.T) {
 	set: ecs.Part_Set
 	ecs.part_set_init(&set, type_info_of(Position), allocator = allocator)
 	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
+	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
 
 	pool: ecs.Sort_Pool(Kind)
-	ecs.sort_pool_init(&pool, mem.panic_allocator())
+	ecs.sort_pool_init(&pool, allocator)
 	ecs.sort_pool_register(&pool, .Position)
+	_ = ecs.sort_pool_get_keys(&pool, .Position, 1)
 
 	testing.expect_assert_message(
 		t,
-		"Sort kind Position has to use the allocator of its part set.",
+		"Sort kind Position has no keys for its 2 parts, get them first.",
 	)
-	ecs.sort_pool_sort_by_key(&pool, .Position, &set, Position, position_x)
+	ecs.sort_pool_sort_packed(&pool, .Position, &set, 64)
 	testing.fail_now(t, "The call did not assert.")
 }
 

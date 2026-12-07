@@ -84,18 +84,18 @@ thing, the world walks its archetype and calls `remove_unchecked` on each kind.
 
 ## Sorting
 
-`part_set_permute` reorders a set by a slot order: it gathers things and parts into spare slices,
-swaps them with the set's own and rewrites the indices. One copy per part, nothing allocated.
+`part_set_permute` reorders a set by a slot order: it gathers things and parts into the set's own
+spares, swaps them in and rewrites the indices. One copy per part; the spares are allocated by the
+first permute and cost a second copy of the parts.
 
-- `Sort_Pool($K)` keeps a `Sort_Buffer` per kind made sortable with `register_sortable`: the
-  spares plus the order and key scratch, grown on sort and kept. Costs a second copy of the parts.
-- The spares change owner on every sort, so the sort pool and the part sets must share one
-  allocator; the world gives both `dynamic_allocator`, and sorting asserts it.
+- `Sort_Pool($K)` keeps the per-kind scratch of kinds made sortable with `register_sortable`: the
+  slot order and the keys, grown on sort and kept.
 - `sort_parts_by_key` computes keys once and sorts `(key, slot)` pairs; `sort_parts_by` sorts
   slots with `less` reading the parts in place. Unstable but deterministic.
-- `sort_parts_by_depth` packs `depth << 40 | idx << 20 | slot` into a `u64` and runs
-  `radix_sort_keys` over bits 20 and up: 8-bit LSD passes, skipping digits that never change.
-  Things outside the hierarchy count as depth 0. Parents end up before their children.
+- `sort_pool_get_keys` + `sort_pool_sort_packed` sort by `u64` keys with the slot in the low
+  `PART_SET_SLOT_BITS` bits, through `radix_sort_keys`: 8-bit LSD passes, skipping digits that
+  never change. `sort_parts_by_depth` packs `depth << 40 | idx << 20 | slot`; things outside the
+  hierarchy count as depth 0, and parents end up before their children.
 - A sort is a snapshot: removes and inserts break the order. Use `query_make_ordered` to walk it.
 
 # Stashes

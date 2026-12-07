@@ -7,6 +7,11 @@ import "core:mem"
 
 // >-------------------------------------------------------- Constants and Types
 
+@(private = "file")
+DEPTH_KEY_DEPTH_SHIFT :: PART_SET_SLOT_BITS + THING_IDX_BITS
+
+#assert(DEPTH_KEY_DEPTH_SHIFT + 8 * size_of(Hierarchy_Depth) <= 64)
+
 /*
 Everything the ECS keeps: things, their parts and hierarchies, which parts were written, stashes,
 deferred commands and scheduled systems.
@@ -323,8 +328,25 @@ world_sort_parts_by_key :: proc(
 /* See sort_parts_by_depth. */
 world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
 	part_pool_assert_registered(&world.part_pool, kind)
-	set := hierarchy_pool_get_set(&world.hierarchy_pool, hierarchy)
-	sort_pool_sort_by_depth(&world.sort_pool, kind, &world.part_pool.sets[kind], set)
+	tree := hierarchy_pool_get_set(&world.hierarchy_pool, hierarchy)
+	hierarchy_set_assert_fresh(tree)
+
+	set := &world.part_pool.sets[kind]
+	things := part_set_get_things(set)
+	keys := sort_pool_get_keys(&world.sort_pool, kind, len(things))
+
+	// Depth, then thing idx, then the slot it came from.
+	max_depth: Hierarchy_Depth
+	for thing, slot in things {
+		depth, _ := hierarchy_set_depth(tree, thing)
+		max_depth = max(max_depth, depth)
+
+		keys[slot] =
+			u64(depth) << DEPTH_KEY_DEPTH_SHIFT | u64(thing.idx) << PART_SET_SLOT_BITS | u64(slot)
+	}
+
+	depth_bits := uint(8 * size_of(max_depth)) - uint(intrinsics.count_leading_zeros(max_depth))
+	sort_pool_sort_packed(&world.sort_pool, kind, set, DEPTH_KEY_DEPTH_SHIFT + depth_bits)
 }
 
 /* See sort_parts_by. */

@@ -399,3 +399,73 @@ part_set_supports_zero_sized_parts :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.part_set_get(&set, a) == nil)
 	testing.expect(t, ecs.part_set_has(&set, b))
 }
+
+// >-------------------------------------------------------------------- Permute
+
+@(test)
+part_set_permute_moves_parts_with_their_things :: proc(t: ^testing.T) {
+	track: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&track, context.allocator)
+	defer mem.tracking_allocator_destroy(&track)
+	allocator := mem.tracking_allocator(&track)
+
+	things: ecs.Thing_Pool
+	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)
+	set: ecs.Part_Set
+	ecs.part_set_init(&set, type_info_of(Position), allocator = allocator)
+
+	spawned: [5]ecs.Thing
+	for &thing, i in spawned {
+		thing = ecs.thing_pool_spawn(&things)
+		part := Position{f32(i), 0}
+		ecs.part_set_insert(&set, thing, &part)
+	}
+
+	ecs.part_set_permute(&set, {4, 2, 0, 3, 1})
+
+	want := [?]int{4, 2, 0, 3, 1}
+	for thing, slot in ecs.part_set_get_things(&set) {
+		testing.expect_value(t, thing, spawned[want[slot]])
+	}
+	for thing, i in spawned {
+		part := cast(^Position)ecs.part_set_get(&set, thing)
+		testing.expect_value(t, part^, Position{f32(i), 0})
+	}
+
+	// Grows past the spares, which the next permute has to refit.
+	for _ in 0 ..< 8 do ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
+	order: [13]ecs.Part_Idx
+	for &entry, i in order do entry = ecs.Part_Idx(12 - i)
+	ecs.part_set_permute(&set, order[:])
+	for thing in spawned do testing.expect(t, ecs.part_set_has(&set, thing))
+
+	ecs.part_set_destroy(&set)
+	ecs.thing_pool_destroy(&things)
+	testing.expect_value(t, len(track.allocation_map), 0)
+	testing.expect_value(t, len(track.bad_free_array), 0)
+}
+
+@(test)
+part_set_permute_out_of_range_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+	allocator := mem.arena_allocator(&arena)
+
+	things: ecs.Thing_Pool
+	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)
+	set: ecs.Part_Set
+	ecs.part_set_init(&set, type_info_of(Position), allocator = allocator)
+	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
+	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
+
+	testing.expect_assert_message(
+		t,
+		"Part set permutation entry 2 is out of range, the set has 2 parts.",
+	)
+	ecs.part_set_permute(&set, {0, 2})
+	testing.fail_now(t, "The call did not assert.")
+}
