@@ -139,6 +139,14 @@ dirty_set_has :: proc(set: ^Dirty_Set, thing: Thing) -> bool {
 	return set.bits[word] & bit != 0
 }
 
+/*
+Checks whether anything is marked: some thing is listed, or the whole set is. The listed things
+can be dead or have lost the part since.
+*/
+dirty_set_has_any :: proc(set: ^Dirty_Set) -> bool {
+	return set.all || len(set.things) > 0
+}
+
 /* Checks whether every thing counts as dirty. */
 dirty_set_is_all :: proc(set: ^Dirty_Set) -> bool {
 	return set.all

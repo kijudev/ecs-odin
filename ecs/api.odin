@@ -30,6 +30,19 @@ register_sortable :: world_register_sortable
 is_sortable_registered :: world_is_sortable_registered
 
 /*
+Checks whether no part of `kind` moved since its last sort: nothing was added or removed, killed
+things included. Writing values doesn't count, check `is_dirty` for that when sorting by a value.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- the system declared `kind` in its reads or writes (stuff variant).
+*/
+is_sorted :: proc {
+	world_is_sorted,
+	stuff_is_sorted,
+}
+
+/*
 Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
 and destroy.
 
@@ -719,20 +732,24 @@ mark_dirty :: proc {
 }
 
 /*
-Checks whether the thing's part, or the stash when no thing is given, was written since the last
-clear.
+Checks whether the thing's part was written since the last clear. Without a thing, it checks the
+whole kind, whatever its role:
+- a part: some thing was marked since the last `clear_dirty`. Can be true when the marked things
+  died or lost the part since, never false after a write.
+- a stash: it was written since the last `clear_dirty`.
+- a hierarchy: it changed since its last rebuild, which is what clears it.
 
-Returns false if the thing is dead or doesn't have the part (part variants only).
+Returns false if the thing is dead or doesn't have the part (thing variants only).
 
 Asserts:
-- `kind` is tracked, see `register_dirty`.
+- `kind` is tracked, see `register_dirty`, unless it is a hierarchy.
 - the system declared `kind` in its reads or writes (stuff variants).
 */
 is_dirty :: proc {
 	world_is_dirty,
 	stuff_is_dirty,
-	world_is_stash_dirty,
-	stuff_is_stash_dirty,
+	world_is_kind_dirty,
+	stuff_is_kind_dirty,
 }
 
 /*

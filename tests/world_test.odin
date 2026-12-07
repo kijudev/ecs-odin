@@ -735,7 +735,7 @@ attach_now_dead_thing_returns_false :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.attach_now(&world, .Transform, a, b))
 	testing.expect(t, !ecs.attach_now(&world, .Transform, ecs.THING_NIL, a))
 	testing.expect_value(t, ecs.get_first_child(&world, .Transform, a), ecs.THING_NIL)
-	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Transform))
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
 }
 
 @(test)
@@ -824,11 +824,11 @@ rebuild_hierarchy_is_explicit :: proc(t: ^testing.T) {
 	ecs.attach_now(&world, .Transform, c, b)
 	ecs.attach_now(&world, .Transform, d, a)
 
-	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Transform))
+	testing.expect(t, ecs.is_dirty(&world, .Transform))
 
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
-	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Transform))
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
 	expect_things(t, ecs.get_hierarchy_order(&world, .Transform), {a, b, c, d})
 	expect_things(t, ecs.get_subtree(&world, .Transform, b), {b, c})
 
@@ -984,7 +984,7 @@ reset_clears_hierarchy :: proc(t: ^testing.T) {
 	ecs.world_reset(&world)
 
 	testing.expect_value(t, len(ecs.get_hierarchy_order(&world, .Transform)), 0)
-	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Transform))
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
 
 	// Same slots and gens as before the reset, but nothing is linked.
 	c, d := ecs.spawn(&world), ecs.spawn(&world)
@@ -1009,15 +1009,15 @@ hierarchies_of_different_kinds_are_independent :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.get_parent(&world, .Inside, a), b)
 	testing.expect_value(t, ecs.get_parent(&world, .Transform, c), ecs.THING_NIL)
 
-	// Only the dirty hierarchy is rebuilt.
+	// Each hierarchy has its own dirty flag.
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 	ecs.detach_now(&world, .Transform, b)
-	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Transform))
-	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Inside))
+	testing.expect(t, ecs.is_dirty(&world, .Transform))
+	testing.expect(t, ecs.is_dirty(&world, .Inside))
 
 	ecs.world_rebuild_hierarchies(&world)
-	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Transform))
-	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Inside))
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
+	testing.expect(t, !ecs.is_dirty(&world, .Inside))
 	testing.expect_value(t, len(ecs.get_hierarchy_order(&world, .Transform)), 0)
 	expect_things(t, ecs.get_hierarchy_order(&world, .Inside), {b, a, c})
 }
@@ -1458,4 +1458,51 @@ hierarchy_order_reads_assert_when_hierarchy_changed :: proc(t: ^testing.T) {
 	)
 	_ = ecs.is_ancestor(&world, .Transform, a, b)
 	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+rebuild_hierarchies_rebuilds_clean_ones_too :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	a, b := ecs.spawn(&world), ecs.spawn(&world)
+	ecs.attach_now(&world, .Transform, b, a)
+	ecs.world_rebuild_hierarchies(&world)
+
+	// Scribble over the cache: only a real rebuild restores it.
+	order := ecs.get_hierarchy_order(&world, .Transform)
+	order[0], order[1] = order[1], order[0]
+	ecs.world_rebuild_hierarchies(&world)
+	expect_things(t, ecs.get_hierarchy_order(&world, .Transform), {a, b})
+}
+
+@(test)
+is_dirty_of_a_kind_follows_its_role :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.world_register_stash(&world, .Time, Time)
+	ecs.register_dirty(&world, .Position)
+	ecs.register_dirty(&world, .Time)
+
+	// Part: any thing marked since the clear.
+	thing := ecs.spawn(&world)
+	testing.expect(t, !ecs.is_dirty(&world, .Position))
+	ecs.set_now(&world, thing, .Position, Position{1, 2})
+	testing.expect(t, ecs.is_dirty(&world, .Position))
+	ecs.clear_dirty(&world, .Position)
+	testing.expect(t, !ecs.is_dirty(&world, .Position))
+
+	// Stash: its flag.
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+	ecs.write_stash(&world, .Time, Time)
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+
+	// Hierarchy: changed since the rebuild, no register_dirty needed.
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
+	ecs.attach_now(&world, .Transform, ecs.spawn(&world), thing)
+	testing.expect(t, ecs.is_dirty(&world, .Transform))
+	ecs.world_rebuild_hierarchy(&world, .Transform)
+	testing.expect(t, !ecs.is_dirty(&world, .Transform))
 }

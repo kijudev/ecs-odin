@@ -97,6 +97,8 @@ first permute and cost a second copy of the parts.
   never change. `sort_parts_by_depth` packs `depth << 40 | idx << 20 | slot`; things outside the
   hierarchy count as depth 0, and parents end up before their children.
 - A sort is a snapshot: removes and inserts break the order. Use `query_make_ordered` to walk it.
+- `Part_Set.is_sorted`, read with `is_sorted`, is set by a permute and cleared by any insert of a
+  new part or remove. Overwrites don't touch it; combine with `is_dirty(kind)` for value sorts.
 
 # Stashes
 
@@ -135,6 +137,9 @@ thing is alive.
   only sets `is_dirty`; nothing rebuilds on its own, and every read of the order asserts that the
   set isn't dirty. The link reads always work.
 
+`world_rebuild_hierarchy` and `world_rebuild_hierarchies` always rebuild; check
+`is_dirty(world, kind)` first to skip clean ones.
+
 A thing is in the hierarchy only while it has a parent or a child. Detaching a leaf, or leaving a
 root without children, drops it out, so the order holds exactly the things in a relationship.
 Children keep the order they were attached in and roots the order they became roots, so the
@@ -153,6 +158,9 @@ asserts the kind is registered and hands out the set, and `hierarchy_pool_remove
 killed thing from every set.
 
 # Dirty Tracking
+
+`is_dirty(world, kind)` answers by role: a part kind is dirty when anything is marked, a stash by
+its flag, a hierarchy by its own flag until the next rebuild.
 
 `Dirty_Set` tracks which things were written since the last clear. It knows nothing about kinds or
 parts. It has two layers:

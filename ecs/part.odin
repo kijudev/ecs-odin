@@ -15,7 +15,8 @@ Stores the parts of one kind as a sparse set: `indices` maps `thing.idx` to a sl
 `things` and `parts_data` arrays. The part type is erased, only its size and alignment are kept.
 Removing moves the last part into the hole, so the order of parts changes; part_set_permute
 reorders them on purpose, gathering into `spare_things` and `spare_parts` and swapping them in.
-The spares are only allocated by the first permute.
+The spares are only allocated by the first permute. `is_sorted` is set by a permute and cleared
+whenever a part is added or removed.
 */
 Part_Set :: struct {
 	part_size:      int,
@@ -27,6 +28,7 @@ Part_Set :: struct {
 	parts_size:     int,
 	spare_things:   []Thing,
 	spare_parts:    []byte,
+	is_sorted:      bool,
 	destroy_proc:   proc(part: rawptr),
 	allocator:      mem.Allocator,
 }
@@ -73,6 +75,7 @@ part_set_init :: proc(
 		parts_size     = 0,
 		spare_things   = nil,
 		spare_parts    = nil,
+		is_sorted      = false,
 		destroy_proc   = destroy,
 		allocator      = allocator,
 	}
@@ -100,6 +103,7 @@ part_set_reset :: proc(set: ^Part_Set) {
 	parts_destroy_all(set)
 	paged_array_reset(&set.indices)
 	set.parts_size = 0
+	set.is_sorted = false
 }
 
 /*
@@ -190,6 +194,7 @@ part_set_insert_unchecked :: proc(set: ^Part_Set, thing: Thing, part: rawptr = n
 
 	set.things[idx] = thing
 	paged_array_set(&set.indices, int(thing.idx), Part_Idx(idx + 1))
+	set.is_sorted = false
 
 	return result
 }
@@ -222,6 +227,7 @@ part_set_remove_unchecked :: proc(set: ^Part_Set, thing: Thing) {
 
 	paged_array_set_unchecked(&set.indices, int(thing.idx), 0)
 	parts_remove_swap(set, idx)
+	set.is_sorted = false
 }
 
 /*
@@ -284,6 +290,7 @@ part_set_permute :: proc(set: ^Part_Set, order: []Part_Idx) {
 	for thing, idx in set.things[:set.parts_size] {
 		paged_array_set_unchecked(&set.indices, int(thing.idx), Part_Idx(idx + 1))
 	}
+	set.is_sorted = true
 }
 
 /*

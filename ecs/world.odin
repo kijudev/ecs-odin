@@ -171,6 +171,12 @@ world_is_sortable_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return sort_pool_is_registered(&world.sort_pool, kind)
 }
 
+/* See is_sorted. */
+world_is_sorted :: proc(world: ^World($K), kind: K) -> bool {
+	sort_pool_assert_registered(&world.sort_pool, kind)
+	return world.part_pool.sets[kind].is_sorted
+}
+
 // >--------------------------------------------------------------- World Things
 
 /* See spawn. */
@@ -400,8 +406,16 @@ world_mark_stash_dirty :: proc(world: ^World($K), kind: K) {
 }
 
 /* See is_dirty. */
-world_is_stash_dirty :: proc(world: ^World($K), kind: K) -> bool {
-	return dirty_pool_get_stash(&world.dirty_pool, kind)^
+world_is_kind_dirty :: proc(world: ^World($K), kind: K) -> bool {
+	if stash_pool_is_registered(&world.stash_pool, kind) {
+		return dirty_pool_get_stash(&world.dirty_pool, kind)^
+	}
+
+	if hierarchy_pool_is_registered(&world.hierarchy_pool, kind) {
+		return hierarchy_set_is_dirty(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
+	}
+
+	return dirty_set_has_any(dirty_pool_get_set(&world.dirty_pool, kind))
 }
 
 /* See iter_dirty. */
@@ -580,17 +594,6 @@ world_get_subtree :: proc(world: ^World($K), kind: K, thing: Thing) -> []Thing {
 }
 
 /*
-Checks whether things were attached, detached or killed in the hierarchy of `kind` since its last
-rebuild.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-world_is_hierarchy_dirty :: proc(world: ^World($K), kind: K) -> bool {
-	return hierarchy_set_is_dirty(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
-}
-
-/*
 Flattens the hierarchy of `kind` into the order that `get_hierarchy_order`,
 `get_hierarchy_depths`, `get_hierarchy_ends`, `get_subtree` and `is_ancestor` read. Nothing calls
 it on its own, so call it wherever the main loop needs those to be up to date. See
@@ -605,18 +608,14 @@ world_rebuild_hierarchy :: proc(world: ^World($K), kind: K) {
 }
 
 /*
-Rebuilds every registered hierarchy that changed since its last rebuild, see
-`world_rebuild_hierarchy`.
+Rebuilds every registered hierarchy, see `world_rebuild_hierarchy`.
 
 Asserts:
 - No thing is deeper than HIERARCHY_MAX_DEPTH.
 */
 world_rebuild_hierarchies :: proc(world: ^World($K)) {
 	pool := &world.hierarchy_pool
-	for kind in pool.registered {
-		set := &pool.sets[kind]
-		if hierarchy_set_is_dirty(set) do hierarchy_set_rebuild(set)
-	}
+	for kind in pool.registered do hierarchy_set_rebuild(&pool.sets[kind])
 }
 
 // >------------------------------------------------------------- World Commands

@@ -170,6 +170,34 @@ sort_reuses_its_buffers_and_frees_them :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(track.bad_free_array), 0)
 }
 
+@(test)
+is_sorted_tracks_added_and_removed_parts :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	things := spawn_xs(&world, {3, 1, 2})
+	testing.expect(t, !ecs.is_sorted(&world, .Position))
+
+	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
+	testing.expect(t, ecs.is_sorted(&world, .Position))
+
+	// Overwriting moves nothing.
+	ecs.set_now(&world, things[0], .Position, Position{0, 0})
+	testing.expect(t, ecs.is_sorted(&world, .Position))
+
+	spawn_xs(&world, {4})
+	testing.expect(t, !ecs.is_sorted(&world, .Position))
+
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+	ecs.remove_now(&world, things[1], .Position)
+	testing.expect(t, !ecs.is_sorted(&world, .Position))
+
+	ecs.sort_parts_by(&world, .Position, Position, position_greater)
+	ecs.kill_now(&world, things[2])
+	testing.expect(t, !ecs.is_sorted(&world, .Position))
+}
+
 // >---------------------------------------------------------------------- Depth
 
 @(test)
