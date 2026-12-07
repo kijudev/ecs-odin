@@ -13,7 +13,8 @@ Part_Set_Indices :: Paged_Array(Part_Idx, PART_SET_PAGE_COUNT, PART_SET_PAGE_SIZ
 /*
 Stores the parts of one kind as a sparse set: `indices` maps `thing.idx` to a slot in the packed
 `things` and `parts_data` arrays. The part type is erased, only its size and alignment are kept.
-Removing moves the last part into the hole, so the order of parts changes.
+Removing moves the last part into the hole, so the order of parts changes; part_set_permute
+reorders them on purpose.
 */
 Part_Set :: struct {
 	part_size:      int,
@@ -107,8 +108,8 @@ part_set_has :: proc(set: ^Part_Set, thing: Thing) -> bool {
 /*
 Gets the thing's part.
 
-Returns nil if the thing doesn't have the part. The pointer is valid until a part is inserted
-into or removed from the set.
+Returns nil if the thing doesn't have the part. The pointer is valid until the set gains, loses or
+reorders parts.
 */
 part_set_get :: proc(set: ^Part_Set, thing: Thing) -> rawptr {
 	idx, ok := dense_idx(set, thing)
@@ -121,7 +122,7 @@ part_set_get :: proc(set: ^Part_Set, thing: Thing) -> rawptr {
 Gets the thing's part without checking it. The thing has to have the part, otherwise the pointer
 is garbage.
 
-The pointer is valid until a part is inserted into or removed from the set.
+The pointer is valid until the set gains, loses or reorders parts.
 */
 part_set_get_unchecked :: #force_inline proc(set: ^Part_Set, thing: Thing) -> rawptr {
 	return parts_get_unchecked(set, dense_idx_unchecked(set, thing))
@@ -131,8 +132,7 @@ part_set_get_unchecked :: #force_inline proc(set: ^Part_Set, thing: Thing) -> ra
 Inserts a copy of the part, or overwrites the one the thing already has. A nil `part` inserts a
 zeroed one. `destroy` runs on the overwritten part, unless `part` points to it.
 
-Returns a pointer to the part in the set, valid until a part is inserted into or removed from
-the set.
+Returns a pointer to the part in the set, valid until the set gains, loses or reorders parts.
 
 Asserts:
 - `thing` is not THING_NIL.
@@ -168,8 +168,7 @@ Inserts a copy of the part without checking whether the thing already has one. A
 inserts a zeroed one. No thing with the same `idx` may have a part in the set, otherwise its part
 is left orphaned.
 
-Returns a pointer to the part in the set, valid until a part is inserted into or removed from
-the set.
+Returns a pointer to the part in the set, valid until the set gains, loses or reorders parts.
 
 Asserts:
 - `thing` is not THING_NIL.
@@ -221,7 +220,7 @@ part_set_remove_unchecked :: proc(set: ^Part_Set, thing: Thing) {
 /*
 Gets the raw bytes of every part, packed, in the same order as `part_set_get_things`.
 
-The slice is valid until a part is inserted into or removed from the set.
+The slice is valid until the set gains, loses or reorders parts.
 */
 part_set_get_parts :: proc(set: ^Part_Set) -> []byte {
 	return set.parts_data[:set.parts_size * set.part_size]
@@ -230,17 +229,74 @@ part_set_get_parts :: proc(set: ^Part_Set) -> []byte {
 /*
 Gets every thing that has a part in the set, in the same order as `part_set_get_parts`.
 
-The slice is valid until a part is inserted into or removed from the set.
+The slice is valid until the set gains, loses or reorders parts.
 */
 part_set_get_things :: proc(set: ^Part_Set) -> []Thing {
 	return set.things[:set.parts_size]
 }
 
 /*
+Reorders the parts so the part at slot `order[i]` moves to slot `i`. Gathers the things and parts
+into the spare slices, swaps them with the set's own and rewrites the indices: the spares get the
+old slices back. `order` has to be a permutation, duplicates are not caught and lose parts.
+
+The spares have to be exactly as long as the set's capacity and allocated with the set's
+allocator, aligned to the part: the set resizes and frees them as its own from now on.
+
+Asserts:
+- `order` has one entry per part, each less than the part count.
+- the spares are as long as the set's capacity.
+*/
+part_set_permute :: proc(
+	set: ^Part_Set,
+	order: []Part_Idx,
+	spare_things: ^[]Thing,
+	spare_parts: ^[]byte,
+) {
+	fmt.assertf(
+		len(order) == set.parts_size,
+		"Part set permutation has %v entries, the set has %v parts.",
+		len(order),
+		set.parts_size,
+	)
+	fmt.assertf(
+		len(spare_things) == set.parts_capacity &&
+		len(spare_parts) == set.parts_capacity * set.part_size,
+		"Part set spares hold %v things and %v bytes, the set needs %v things and %v bytes.",
+		len(spare_things),
+		len(spare_parts),
+		set.parts_capacity,
+		set.parts_capacity * set.part_size,
+	)
+
+	for src, dst in order {
+		fmt.assertf(
+			int(src) < set.parts_size,
+			"Part set permutation entry %v is out of range, the set has %v parts.",
+			src,
+			set.parts_size,
+		)
+
+		spare_things[dst] = set.things[src]
+		if set.part_size > 0 {
+			size := set.part_size
+			copy(spare_parts[dst * size:][:size], set.parts_data[int(src) * size:][:size])
+		}
+	}
+
+	set.things, spare_things^ = spare_things^, set.things
+	set.parts_data, spare_parts^ = spare_parts^, set.parts_data
+
+	for thing, idx in set.things[:set.parts_size] {
+		paged_array_set_unchecked(&set.indices, int(thing.idx), Part_Idx(idx + 1))
+	}
+}
+
+/*
 Gets the part at dense index `idx` without checking it, the same index as in
 `part_set_get_things`. Used by queries, which already know where they are in the set.
 
-The pointer is valid until a part is inserted into or removed from the set.
+The pointer is valid until the set gains, loses or reorders parts.
 */
 @(private)
 part_set_get_at_unchecked :: #force_inline proc(set: ^Part_Set, idx: int) -> rawptr {
@@ -349,7 +405,7 @@ part_pool_has :: proc(pool: ^Part_Pool($K), thing: Thing, kind: K) -> bool {
 Gets the thing's part.
 
 Returns nil if the thing doesn't have the part. The pointer is valid until a part of this kind
-is inserted or removed.
+is inserted, removed or sorted.
 
 Asserts:
 - `kind` is registered.
@@ -364,7 +420,7 @@ part_pool_get :: proc(pool: ^Part_Pool($K), thing: Thing, kind: K, $T: typeid) -
 Gets the thing's part without checking it. The thing has to have the part, otherwise the pointer
 is garbage.
 
-The pointer is valid until a part of this kind is inserted or removed.
+The pointer is valid until a part of this kind is inserted, removed or sorted.
 
 Asserts:
 - `kind` is registered.
@@ -383,7 +439,7 @@ part_pool_get_unchecked :: proc(
 /*
 Gets every part of this kind, packed, in the same order as `part_pool_get_things`.
 
-The slice is valid until a part of this kind is inserted or removed.
+The slice is valid until a part of this kind is inserted, removed or sorted.
 
 Asserts:
 - `kind` is registered.
@@ -399,7 +455,7 @@ part_pool_get_parts :: proc(pool: ^Part_Pool($K), kind: K, $T: typeid) -> []T {
 /*
 Gets every thing that has a part of this kind, in the same order as `part_pool_get_parts`.
 
-The slice is valid until a part of this kind is inserted or removed.
+The slice is valid until a part of this kind is inserted, removed or sorted.
 
 Asserts:
 - `kind` is registered.
@@ -414,7 +470,8 @@ Inserts a copy of the part `part` points to, or overwrites the one the thing alr
 `part` zeroes it. The pool can't check the type, so `part` has to point to a value of the
 registered type, or be nil. See part_set_insert.
 
-Returns a pointer to the part in the pool, valid until a part of this kind is inserted or removed.
+Returns a pointer to the part in the pool, valid until a part of this kind is inserted, removed or
+sorted.
 
 Asserts:
 - `kind` is registered.

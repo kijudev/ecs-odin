@@ -31,6 +31,11 @@ PART_SET_MAX_CAPACITY :: THING_IDX_COUNT
 
 #assert(PART_SET_PAGE_BITS <= THING_IDX_BITS)
 
+// >----------------------------------------------------------------------- Sort
+
+/* The alignment of the key scratch, so the most a sort key can be aligned to. */
+SORT_KEYS_ALIGN :: 64
+
 // >------------------------------------------------------------------ Archetype
 
 ARCHETYPE_POOL_MIN_CAPACITY :: THING_POOL_MIN_CAPACITY

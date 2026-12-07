@@ -15,14 +15,15 @@ Query_Base :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 }
 
 /*
-Iterates the things that have every kind of `include` and none of `exclude`. It walks the smallest
-part set of `include`, the one of `first`.
+Iterates the things that have every kind of `include` and none of `exclude`. It walks the part set
+of `first`: the smallest of `include`, or the one it was made with when `is_ordered`.
 */
 Query :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	using base:  Query_Base(K),
 	first:       K,
 	first_set:   ^Part_Set,
 	is_filtered: bool,
+	is_ordered:  bool,
 }
 
 /*
@@ -56,13 +57,40 @@ query_make :: proc(stuff: Stuff($K), include: bit_set[K], exclude: bit_set[K]) -
 }
 
 /*
-Picks the smallest part set of `include` again and starts the iteration over.
+Makes a query ready for the first `query_iter` that walks the part set of `kind` in its order, for
+example after `sort_parts_by_key`, instead of the smallest part set of `include`.
+
+Asserts:
+- `kind` is in `include`.
+- the asserts of query_make.
+*/
+query_make_ordered :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	include: bit_set[K],
+	exclude: bit_set[K],
+) -> Query(K) {
+	fmt.assertf(kind in include, "Ordered query kind %v has to be in include.", kind)
+
+	query := Query(K) {
+		base       = base_make(stuff, include, exclude),
+		first      = kind,
+		is_ordered = true,
+	}
+
+	query_reset(&query)
+	return query
+}
+
+/*
+Starts the iteration over. Picks the smallest part set of `include` again, unless the query is
+ordered.
 
 Asserts:
 - every kind of `include` is a registered part.
 */
 query_reset :: proc(query: ^Query($K)) {
-	query.first = find_first_kind(&query.base)
+	if !query.is_ordered do query.first = find_first_kind(&query.base)
 	query.first_set = &query.stuff.world.part_pool.sets[query.first]
 	query.is_filtered = query.include != {query.first} || query.exclude != {}
 	query.thing = {}

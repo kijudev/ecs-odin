@@ -19,6 +19,7 @@ World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	dirty_pool:     Dirty_Pool(K),
 	cmd_buffer:     Cmd_Buffer(K),
 	part_pool:      Part_Pool(K),
+	sort_pool:      Sort_Pool(K),
 	stash_pool:     Stash_Pool(K),
 	system_pool:    System_Pool(K),
 }
@@ -30,8 +31,8 @@ How to size and allocate a world. A zero field takes its default: the matching
 `static_allocator` gets everything sized here: the thing, archetype, stash and system pools, the
 set of every registered hierarchy and the bits of every dirty-tracked kind. It allocates only during setup, in `world_init` and the
 `register_*` procs, and frees only in `world_destroy`, so an arena fits.
-`dynamic_allocator` gets everything that grows with use: the part sets, the dirty lists and the
-command buffer. It
+`dynamic_allocator` gets everything that grows with use: the part sets and their sort buffers, the
+dirty lists and the command buffer. It
 allocates, resizes and frees during play.
 */
 World_Params :: struct {
@@ -84,6 +85,7 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	system_pool_init(&world.system_pool, params.system_capacity, params.static_allocator)
 
 	part_pool_init(&world.part_pool, params.dynamic_allocator)
+	sort_pool_init(&world.sort_pool, params.dynamic_allocator)
 	cmd_buffer_init(
 		&world.cmd_buffer,
 		params.cmd_capacity,
@@ -102,6 +104,7 @@ world_destroy :: proc(world: ^World($K)) {
 	dirty_pool_destroy(&world.dirty_pool)
 	cmd_buffer_destroy(&world.cmd_buffer)
 	part_pool_destroy(&world.part_pool)
+	sort_pool_destroy(&world.sort_pool)
 	stash_pool_destroy(&world.stash_pool)
 	system_pool_destroy(&world.system_pool)
 
@@ -146,6 +149,21 @@ world_register_part :: proc(
 /* See is_part_registered. */
 world_is_part_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return part_pool_is_registered(&world.part_pool, kind)
+}
+
+/* See register_sortable. */
+world_register_sortable :: proc(world: ^World($K), kind: K) {
+	fmt.assertf(
+		part_pool_is_registered(&world.part_pool, kind),
+		"Kind %v has to be registered as a part to sort it.",
+		kind,
+	)
+	sort_pool_register(&world.sort_pool, kind)
+}
+
+/* See is_sortable_registered. */
+world_is_sortable_registered :: proc(world: ^World($K), kind: K) -> bool {
+	return sort_pool_is_registered(&world.sort_pool, kind)
 }
 
 // >--------------------------------------------------------------- World Things
@@ -289,6 +307,23 @@ world_remove_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 
 	archetype_pool_remove(&world.archetype_pool, thing, kind)
 	return true
+}
+
+/* See sort_parts_by_key. */
+world_sort_parts_by_key :: proc(
+	world: ^World($K),
+	kind: K,
+	$T: typeid,
+	key: proc(part: T) -> $Key,
+) where intrinsics.type_is_ordered(Key) {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	sort_pool_sort_by_key(&world.sort_pool, kind, &world.part_pool.sets[kind], T, key)
+}
+
+/* See sort_parts_by. */
+world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	sort_pool_sort_by(&world.sort_pool, kind, &world.part_pool.sets[kind], T, less)
 }
 
 // >---------------------------------------------------------------- World Dirty

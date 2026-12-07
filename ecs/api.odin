@@ -16,6 +16,20 @@ register_part :: world_register_part
 is_part_registered :: world_is_part_registered
 
 /*
+Makes the part `kind` sortable with `sort_parts_by_key` and `sort_parts_by`. Nothing is allocated
+until the first sort, from then on it keeps a second copy of the parts and things, swapped in on
+every sort, plus the order and keys of the last one.
+
+Asserts:
+- `kind` is a registered part.
+- `kind` is not sortable yet.
+*/
+register_sortable :: world_register_sortable
+
+/* Checks whether the part `kind` is sortable. */
+is_sortable_registered :: world_is_sortable_registered
+
+/*
 Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
 and destroy.
 
@@ -201,7 +215,7 @@ get_part :: proc {
 Gets the thing's part, for writing. The query variants get it from the current thing.
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
-The pointer is valid until a part of this kind is added to or removed from any thing. Marks the
+The pointer is valid until any part of this kind is added, removed or sorted. Marks the
 thing dirty if `kind` is tracked, see `register_dirty`. The mark happens here, writing through a
 pointer kept from earlier marks nothing.
 
@@ -222,7 +236,7 @@ write_part :: proc {
 Gets every part of this kind, packed, in the same order as `get_things`, for reading. Odin can't
 make the slice read-only, so writing through it is up to you, use `write_parts` for that.
 
-The slice is valid until a part of this kind is added to or removed from any thing.
+The slice is valid until any part of this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -237,7 +251,7 @@ get_parts :: proc {
 /*
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
-The slice is valid until a part of this kind is added to or removed from any thing. Marks the
+The slice is valid until any part of this kind is added, removed or sorted. Marks the
 whole kind dirty if it is tracked, see `register_dirty`.
 
 Asserts:
@@ -313,7 +327,7 @@ write_parts_unchecked :: proc {
 /*
 Gets every thing that has this part, in the same order as `get_parts`.
 
-The slice is valid until a part of this kind is added to or removed from any thing.
+The slice is valid until any part of this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -340,8 +354,8 @@ count_parts :: proc {
 Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
 runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
 
-Returns the part in the world, or nil if the thing is dead. The pointer is valid until a part of
-this kind is added to or removed from any thing.
+Returns the part in the world, or nil if the thing is dead. The pointer is valid until any part of
+this kind is added, removed or sorted.
 
 Asserts:
 - `kind` is a registered part.
@@ -380,6 +394,41 @@ Asserts:
 remove_now :: proc {
 	world_remove_now,
 	stuff_remove_now,
+}
+
+/*
+Sorts the parts of `kind` by the key `key` gives for each, smallest first, so `get_parts`,
+`get_things` and a `query_make_ordered` on `kind` walk them in that order. Keys are computed once
+per part. The sort is not stable, but the same parts in the same order always sort the same way.
+It is a snapshot: adding a part appends it and removing one moves the last part into the hole.
+Values are only moved, so nothing is marked dirty.
+
+Invalidates every part pointer and slice of this kind, like adding or removing. Don't sort a kind
+while iterating it.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+sort_parts_by_key :: proc {
+	world_sort_parts_by_key,
+	stuff_sort_parts_by_key,
+}
+
+/*
+Sorts the parts of `kind` so `less` holds between every part and the ones after it, see
+`sort_parts_by_key`. `less` reads the parts in place, prefer `sort_parts_by_key` when the key is
+cheap to store.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+sort_parts_by :: proc {
+	world_sort_parts_by,
+	stuff_sort_parts_by,
 }
 
 /*

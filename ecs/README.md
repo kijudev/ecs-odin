@@ -82,6 +82,19 @@ Parts are set with the untyped `set_raw` (`nil` zeroes the part); the typed `set
 the world, which checks the type first. There are no proc groups. To remove every part of a
 thing, the world walks its archetype and calls `remove_unchecked` on each kind.
 
+## Sorting
+
+`part_set_permute` reorders a set by a slot order: it gathers things and parts into spare slices,
+swaps them with the set's own and rewrites the indices. One copy per part, nothing allocated.
+
+- `Sort_Pool($K)` keeps a `Sort_Buffer` per kind made sortable with `register_sortable`: the
+  spares plus the order and key scratch, grown on sort and kept. Costs a second copy of the parts.
+- The spares change owner on every sort, so the sort pool and the part sets must share one
+  allocator; the world gives both `dynamic_allocator`, and sorting asserts it.
+- `sort_parts_by_key` computes keys once and sorts `(key, slot)` pairs; `sort_parts_by` sorts
+  slots with `less` reading the parts in place. Unstable but deterministic.
+- A sort is a snapshot: removes and inserts break the order. Use `query_make_ordered` to walk it.
+
 # Stashes
 
 A stash is a single value that belongs to the world rather than to any thing: time, input, config.
@@ -212,9 +225,9 @@ Sizes come in three kinds:
 - **Capacities set at init** are what a game tunes: things, stash bytes, systems. They are
   allocated during setup with `static_allocator` (in `world_init`, and in `register_hierarchy` for
   each hierarchy's set), never move and are freed in `world_destroy`, so an arena fits.
-- **Growing storage** is what scales with play: part sets and the command buffer. It uses
-  `dynamic_allocator`, which allocates, resizes and frees during play. Pointers into it are only
-  valid until the next change, as each proc documents.
+- **Growing storage** is what scales with play: part sets, their sort buffers and the command
+  buffer. It uses `dynamic_allocator`, which allocates, resizes and frees during play. Pointers
+  into it are only valid until the next change, as each proc documents.
 
 `K` is one enum for parts, stashes and hierarchies alike. A kind becomes a part when it is
 registered with `register_part`, a stash with `register_stash` and a hierarchy with
@@ -319,9 +332,10 @@ share a kind with `exclude`. `query.thing` is the current thing (nil once iterat
 `has`, `get_part`, `write_part` and `get_thing` take either type.
 
 `Query($K)`, from `query_make`, walks the smallest part set of `include`, picked in
-`query_make` and again in `query_refresh`, which also starts the iteration over. The part of that
+`query_make` and again in `query_reset`, which also starts the iteration over. The part of that
 set is read straight at its dense index, and when `include` is that one kind and `exclude` is
-empty, no archetype is checked at all.
+empty, no archetype is checked at all. `query_make_ordered(stuff, kind, include, exclude)` walks
+the set of `kind` instead, keeping its order (after a sort) through `query_reset`.
 
 `Hierarchy_Query($K)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
 order of a hierarchy instead, so a parent always comes before its children, which is what

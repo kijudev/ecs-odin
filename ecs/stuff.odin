@@ -171,6 +171,23 @@ stuff_remove_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	return world_remove_now(stuff.world, thing, kind)
 }
 
+/* See sort_parts_by_key. */
+stuff_sort_parts_by_key :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	$T: typeid,
+	key: proc(part: T) -> $Key,
+) where intrinsics.type_is_ordered(Key) {
+	stuff_assert_writes(stuff, kind)
+	world_sort_parts_by_key(stuff.world, kind, T, key)
+}
+
+/* See sort_parts_by. */
+stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
+	stuff_assert_writes(stuff, kind)
+	world_sort_parts_by(stuff.world, kind, T, less)
+}
+
 /* See set_later. */
 stuff_set_later :: proc(
 	stuff: Stuff($K),
