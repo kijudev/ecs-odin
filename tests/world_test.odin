@@ -825,9 +825,6 @@ rebuild_hierarchy_is_explicit :: proc(t: ^testing.T) {
 	ecs.attach_now(&world, .Transform, d, a)
 
 	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Transform))
-	testing.expect_value(t, len(ecs.get_hierarchy_order(&world, .Transform)), 0)
-	testing.expect(t, ecs.get_subtree(&world, .Transform, a) == nil)
-	testing.expect(t, !ecs.is_ancestor(&world, .Transform, a, c))
 
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
@@ -851,7 +848,7 @@ rebuild_hierarchy_is_explicit :: proc(t: ^testing.T) {
 }
 
 @(test)
-hierarchy_reads_skip_things_killed_since_rebuild :: proc(t: ^testing.T) {
+hierarchy_reads_skip_killed_things :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
@@ -861,15 +858,17 @@ hierarchy_reads_skip_things_killed_since_rebuild :: proc(t: ^testing.T) {
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 	ecs.kill_now(&world, b)
 
-	// The order is stale until the next rebuild, the per-thing reads check liveness.
-	expect_things(t, ecs.get_hierarchy_order(&world, .Transform), {a, b})
-	testing.expect(t, ecs.get_subtree(&world, .Transform, b) == nil)
-	testing.expect(t, !ecs.is_ancestor(&world, .Transform, a, b))
+	// The links are current right away.
 	testing.expect_value(t, ecs.get_parent(&world, .Transform, b), ecs.THING_NIL)
-
 	buffer: [4]ecs.Thing
 	children := ecs.iter_children(&world, .Transform, b)
 	testing.expect_value(t, len(collect_iter(&children, buffer[:])), 0)
+
+	// The order only after a rebuild.
+	ecs.world_rebuild_hierarchy(&world, .Transform)
+	testing.expect_value(t, len(ecs.get_hierarchy_order(&world, .Transform)), 0)
+	testing.expect(t, ecs.get_subtree(&world, .Transform, b) == nil)
+	testing.expect(t, !ecs.is_ancestor(&world, .Transform, a, b))
 }
 
 @(test)
@@ -1015,7 +1014,6 @@ hierarchies_of_different_kinds_are_independent :: proc(t: ^testing.T) {
 	ecs.detach_now(&world, .Transform, b)
 	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Transform))
 	testing.expect(t, ecs.world_is_hierarchy_dirty(&world, .Inside))
-	expect_things(t, ecs.get_hierarchy_order(&world, .Transform), {a, b})
 
 	ecs.world_rebuild_hierarchies(&world)
 	testing.expect(t, !ecs.world_is_hierarchy_dirty(&world, .Transform))
@@ -1144,8 +1142,13 @@ hierarchy_system :: proc(stuff: Stuff) {
 	for _ in ecs.hierarchy_children_iter(&children) do append(&system_log, 23)
 	roots := ecs.iter_roots(stuff, .Transform)
 	for _ in ecs.hierarchy_children_iter(&roots) do append(&system_log, 24)
+}
 
-	// Reads the order of the rebuild before the run.
+// Runs before hierarchy_system, while the order of the rebuild before the run is still fresh.
+@(private = "file")
+hierarchy_order_system :: proc(stuff: Stuff) {
+	b, c := hierarchy_things[1], hierarchy_things[2]
+
 	if ecs.is_ancestor(stuff, .Transform, b, c) do append(&system_log, 25)
 	if len(ecs.get_hierarchy_order(stuff, .Transform)) == 2 do append(&system_log, 26)
 	if len(ecs.get_hierarchy_depths(stuff, .Transform)) == 2 do append(&system_log, 27)
@@ -1164,11 +1167,12 @@ systems_reach_the_hierarchy_through_stuff :: proc(t: ^testing.T) {
 	ecs.attach_now(&world, .Transform, c, b)
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
+	ecs.world_schedule(&world, hierarchy_order_system, "hierarchy_order_system", {.Transform}, {})
 	ecs.world_schedule(&world, hierarchy_system, "hierarchy_system", {}, {.Transform})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
-	want := []int{20, 21, 22, 23, 24, 25, 26, 27, 28, 29}
+	want := []int{25, 26, 27, 28, 29, 20, 21, 22, 23, 24}
 	if testing.expect_value(t, len(system_log), len(want)) {
 		for id, i in system_log do testing.expect_value(t, id, want[i])
 	}
@@ -1430,5 +1434,28 @@ apply_buffer_part_size_mismatch_asserts :: proc(t: ^testing.T) {
 
 	testing.expect_assert_message(t, "Command part size does not match the registered part type.")
 	ecs.world_apply_buffer(&world, &buffer)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+hierarchy_order_reads_assert_when_hierarchy_changed :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_world(&world, mem.arena_allocator(&arena))
+	a, b := ecs.spawn(&world), ecs.spawn(&world)
+	ecs.attach_now(&world, .Transform, b, a)
+
+	testing.expect_assert_message(
+		t,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+	)
+	_ = ecs.is_ancestor(&world, .Transform, a, b)
 	testing.fail_now(t, "The call did not assert.")
 }

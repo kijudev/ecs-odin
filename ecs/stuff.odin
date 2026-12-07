@@ -182,6 +182,13 @@ stuff_sort_parts_by_key :: proc(
 	world_sort_parts_by_key(stuff.world, kind, T, key)
 }
 
+/* See sort_parts_by_depth. */
+stuff_sort_parts_by_depth :: proc(stuff: Stuff($K), kind: K, hierarchy: K) {
+	stuff_assert_writes(stuff, kind)
+	stuff_assert_reads(stuff, hierarchy)
+	world_sort_parts_by_depth(stuff.world, kind, hierarchy)
+}
+
 /* See sort_parts_by. */
 stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
 	stuff_assert_writes(stuff, kind)

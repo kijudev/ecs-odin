@@ -488,7 +488,7 @@ hierarchy_set_rebuild_flattens_in_pre_order :: proc(t: ^testing.T) {
 }
 
 @(test)
-hierarchy_set_order_is_stale_until_rebuild :: proc(t: ^testing.T) {
+hierarchy_set_rebuild_reflects_changes :: proc(t: ^testing.T) {
 	set: ecs.Hierarchy_Set
 	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY)
 	defer ecs.hierarchy_set_destroy(&set)
@@ -499,10 +499,7 @@ hierarchy_set_order_is_stale_until_rebuild :: proc(t: ^testing.T) {
 
 	ecs.hierarchy_set_attach(&set, h(8), h(3))
 	ecs.hierarchy_set_remove(&set, h(7))
-
 	testing.expect(t, ecs.hierarchy_set_is_dirty(&set))
-	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3, 6, 7})
-	testing.expect_value(t, len(ecs.hierarchy_set_subtree(&set, h(7))), 1)
 
 	ecs.hierarchy_set_rebuild(&set)
 
@@ -730,5 +727,29 @@ hierarchy_set_rebuild_too_deep_asserts :: proc(t: ^testing.T) {
 
 	testing.expect_assert_message(t, "Hierarchy is deeper than HIERARCHY_MAX_DEPTH (65535).")
 	ecs.hierarchy_set_rebuild(&set)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+hierarchy_set_order_asserts_when_dirty :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	// The assert skips any cleanup, so take the set from the stack instead of the heap.
+	backing: [8 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	set: ecs.Hierarchy_Set
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	hierarchy_build(&set)
+	ecs.hierarchy_set_rebuild(&set)
+	ecs.hierarchy_set_detach(&set, hierarchy_thing(2))
+
+	testing.expect_assert_message(
+		t,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+	)
+	_ = ecs.hierarchy_set_order(&set)
 	testing.fail_now(t, "The call did not assert.")
 }

@@ -29,7 +29,8 @@ The links in `nodes` are indexed by `thing.idx` and always up to date. Node 0 is
 its children are the roots of every tree, so roots have a nil `parent`. A thing is in the
 hierarchy only while it has a parent or a child, the set drops it as soon as it has neither.
 `order`, `depths`, `ends` and `pos` are a cache that only `hierarchy_set_rebuild` writes.
-Changing the links marks it dirty, but nothing rebuilds it on its own.
+Changing the links marks it dirty, but nothing rebuilds it on its own. Reading the cache while it
+is dirty asserts, see hierarchy_set_assert_fresh.
 */
 Hierarchy_Set :: struct {
 	nodes:       []Hierarchy_Node,
@@ -145,6 +146,19 @@ hierarchy_set_capacity :: proc(set: ^Hierarchy_Set) -> int {
 /* Checks whether the links changed since the last rebuild. */
 hierarchy_set_is_dirty :: proc(set: ^Hierarchy_Set) -> bool {
 	return set.is_dirty
+}
+
+/*
+Asserts that the links didn't change since the last rebuild, reporting `loc`. Every proc that
+reads the order calls it. Disabled with ODIN_DISABLE_ASSERT.
+*/
+@(disabled = ODIN_DISABLE_ASSERT)
+hierarchy_set_assert_fresh :: proc(set: ^Hierarchy_Set, loc := #caller_location) {
+	fmt.assertf(
+		!set.is_dirty,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+		loc = loc,
+	)
 }
 
 /*
@@ -436,8 +450,12 @@ hierarchy_set_rebuild :: proc(set: ^Hierarchy_Set) {
 Gets the things in the order of the last rebuild.
 
 The slice is valid until the next rebuild.
+
+Asserts:
+- the links didn't change since the last rebuild.
 */
 hierarchy_set_order :: proc(set: ^Hierarchy_Set) -> []Thing {
+	hierarchy_set_assert_fresh(set)
 	return set.order[:set.order_count]
 }
 
@@ -445,8 +463,12 @@ hierarchy_set_order :: proc(set: ^Hierarchy_Set) -> []Thing {
 Gets the depth of every thing in the order, roots are at depth 0.
 
 The slice is valid until the next rebuild.
+
+Asserts:
+- the links didn't change since the last rebuild.
 */
 hierarchy_set_depths :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Depth {
+	hierarchy_set_assert_fresh(set)
 	return set.depths[:set.order_count]
 }
 
@@ -455,18 +477,25 @@ Gets, for every thing in the order, the position one past its subtree. The subtr
 at `i` is `order[i:ends[i]]`.
 
 The slice is valid until the next rebuild.
+
+Asserts:
+- the links didn't change since the last rebuild.
 */
 hierarchy_set_ends :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Pos {
+	hierarchy_set_assert_fresh(set)
 	return set.ends[:set.order_count]
 }
 
 /*
 Gets the thing's subtree from the order, starting with the thing itself.
 
-Returns nil if the thing wasn't in the hierarchy at the last rebuild. The slice is valid until
-the next rebuild.
+Returns nil if the thing isn't in the hierarchy. The slice is valid until the next rebuild.
+
+Asserts:
+- the links didn't change since the last rebuild.
 */
 hierarchy_set_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
+	hierarchy_set_assert_fresh(set)
 	pos, ok := hierarchy_set_order_pos(set, thing)
 	if !ok do return nil
 
@@ -474,11 +503,31 @@ hierarchy_set_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
 }
 
 /*
-Checks whether `ancestor` is a strict ancestor of `thing`, as of the last rebuild.
+Gets the thing's depth from the order, roots are at depth 0.
 
-Returns false if either wasn't in the hierarchy at the last rebuild.
+Returns the depth and true, or false if the thing isn't in the hierarchy.
+
+Asserts:
+- the links didn't change since the last rebuild.
+*/
+hierarchy_set_depth :: proc(set: ^Hierarchy_Set, thing: Thing) -> (Hierarchy_Depth, bool) {
+	hierarchy_set_assert_fresh(set)
+	pos, ok := hierarchy_set_order_pos(set, thing)
+	if !ok do return 0, false
+
+	return set.depths[pos], true
+}
+
+/*
+Checks whether `ancestor` is a strict ancestor of `thing`, read from the order.
+
+Returns false if either isn't in the hierarchy.
+
+Asserts:
+- the links didn't change since the last rebuild.
 */
 hierarchy_set_is_ancestor :: proc(set: ^Hierarchy_Set, ancestor, thing: Thing) -> bool {
+	hierarchy_set_assert_fresh(set)
 	a, a_ok := hierarchy_set_order_pos(set, ancestor)
 	t, t_ok := hierarchy_set_order_pos(set, thing)
 	if !a_ok || !t_ok do return false

@@ -93,6 +93,9 @@ swaps them with the set's own and rewrites the indices. One copy per part, nothi
   allocator; the world gives both `dynamic_allocator`, and sorting asserts it.
 - `sort_parts_by_key` computes keys once and sorts `(key, slot)` pairs; `sort_parts_by` sorts
   slots with `less` reading the parts in place. Unstable but deterministic.
+- `sort_parts_by_depth` packs `depth << 40 | idx << 20 | slot` into a `u64` and runs
+  `radix_sort_keys` over bits 20 and up: 8-bit LSD passes, skipping digits that never change.
+  Things outside the hierarchy count as depth 0. Parents end up before their children.
 - A sort is a snapshot: removes and inserts break the order. Use `query_make_ordered` to walk it.
 
 # Stashes
@@ -129,7 +132,8 @@ thing is alive.
 - **The order**, a cache. `hierarchy_set_rebuild` walks the links and writes `order` (every tree in
   pre-order), `depths`, `ends` (one past each subtree, so a subtree is `order[i:ends[i]]`) and
   `pos` (thing idx to position). The walk needs no stack and no extra memory. Changing the links
-  only sets `is_dirty`; nothing rebuilds on its own.
+  only sets `is_dirty`; nothing rebuilds on its own, and every read of the order asserts that the
+  set isn't dirty. The link reads always work.
 
 A thing is in the hierarchy only while it has a parent or a child. Detaching a leaf, or leaving a
 root without children, drops it out, so the order holds exactly the things in a relationship.
@@ -340,9 +344,9 @@ the set of `kind` instead, keeping its order (after a sort) through `query_reset
 `Hierarchy_Query($K)`, from `hierarchy_query_make(stuff, kind, include, exclude)`, walks the
 order of a hierarchy instead, so a parent always comes before its children, which is what
 propagating values down a tree needs. A thing in the hierarchy without the parts is skipped while
-its children are still visited, and a thing outside the hierarchy is never visited. The order is
-the one of the last rebuild: things killed since then are skipped (the order keeps full handles, so
-a reused slot is skipped too), and things attached since then show up after the next rebuild. Only
+its children are still visited, and a thing outside the hierarchy is never visited. Making or
+resetting it asserts that the hierarchy was rebuilt since its last change, so any attach, detach or
+kill in it has to be followed by a rebuild: in systems, use the `_later` procs. Only
 this type has `get_parent` and `hierarchy_query_get_parent_part` (read from the links),
 `hierarchy_query_get_depth` (from the order) and `hierarchy_query_skip_subtree`, which jumps past
 the current thing's descendants in O(1) using `ends`. Calling them on a plain query doesn't compile.

@@ -1,6 +1,8 @@
 package ecs_tests
 
+import "core:math/rand"
 import "core:mem"
+import "core:slice"
 import "core:testing"
 
 import ecs "../ecs"
@@ -21,6 +23,7 @@ make_world :: proc(world: ^World, allocator := context.allocator) {
 	ecs.register_part(world, .Tag, Tag)
 	ecs.register_sortable(world, .Position)
 	ecs.register_sortable(world, .Tag)
+	ecs.register_hierarchy(world, .Transform)
 }
 
 // Spawns things with Position{x, 0} for each x, in that order.
@@ -154,15 +157,107 @@ sort_reuses_its_buffers_and_frees_them :: proc(t: ^testing.T) {
 	spawn_xs(&world, {3, 1, 4, 0, 2})
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 	ecs.sort_parts_by(&world, .Position, Position, position_greater)
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
 	allocations := track.total_allocation_count
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 	ecs.sort_parts_by(&world, .Position, Position, position_greater)
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 	testing.expect_value(t, track.total_allocation_count, allocations)
 
 	ecs.world_destroy(&world)
 	testing.expect_value(t, len(track.allocation_map), 0)
 	testing.expect_value(t, len(track.bad_free_array), 0)
+}
+
+// >---------------------------------------------------------------------- Depth
+
+@(test)
+sort_by_depth_orders_by_depth_then_idx :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	// Spawned in idx order, attached so idx and depth disagree:
+	// e -> c -> a, e -> d, b -> f, and g outside the hierarchy.
+	a, b, c, d, e, f, g := spawn7(&world)
+	ecs.attach_now(&world, .Transform, c, e)
+	ecs.attach_now(&world, .Transform, a, c)
+	ecs.attach_now(&world, .Transform, d, e)
+	ecs.attach_now(&world, .Transform, f, b)
+	ecs.world_rebuild_hierarchy(&world, .Transform)
+
+	for thing, i in ([?]ecs.Thing{d, g, a, f, b, e, c}) {
+		ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+	}
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+
+	// Depth 0: b, e, g. Depth 1: c, d, f. Depth 2: a.
+	want := [?]ecs.Thing{b, e, g, c, d, f, a}
+	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+	for thing, i in ([?]ecs.Thing{d, g, a, f, b, e, c}) {
+		expect_part(t, &world, thing, .Position, Position{f32(i), 0})
+	}
+}
+
+@(test)
+sort_by_depth_without_hierarchy_orders_by_idx :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	a, b, c, _, _, _, _ := spawn7(&world)
+	ecs.add_now(&world, c, .Position)
+	ecs.add_now(&world, a, .Position)
+	ecs.add_now(&world, b, .Position)
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+
+	want := [?]ecs.Thing{a, b, c}
+	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+}
+
+// >----------------------------------------------------------------- Radix sort
+
+@(test)
+radix_sort_keys_matches_slice_sort :: proc(t: ^testing.T) {
+	keys, scratch, want: [1000]u64
+	for &key in keys do key = rand.uint64()
+	want = keys
+	slice.sort(want[:])
+
+	sorted := ecs.radix_sort_keys(keys[:], scratch[:], 0, 64)
+	testing.expect(t, slice.equal(sorted, want[:]))
+}
+
+@(test)
+radix_sort_keys_carries_bits_outside_the_range :: proc(t: ^testing.T) {
+	// The low 16 bits hold the input position, the range is a small random digit above them.
+	keys, scratch: [500]u64
+	for &key, i in keys do key = u64(rand.uint32() % 37) << 16 | u64(i)
+
+	sorted := ecs.radix_sort_keys(keys[:], scratch[:], 16, 24)
+	for i in 1 ..< len(sorted) {
+		prev, cur := sorted[i - 1], sorted[i]
+		testing.expect(t, prev >> 16 <= cur >> 16, "Keys are out of order.")
+		if prev >> 16 == cur >> 16 {
+			testing.expect(t, prev & 0xFFFF < cur & 0xFFFF, "Equal keys lost their order.")
+		}
+	}
+}
+
+@(test)
+radix_sort_keys_skips_constant_digits :: proc(t: ^testing.T) {
+	// Only the second byte differs, so one pass sorts it and leaves the keys in the scratch.
+	keys := [?]u64{0xAB_CD_03_EF, 0xAB_CD_01_EF, 0xAB_CD_02_EF}
+	scratch: [3]u64
+
+	sorted := ecs.radix_sort_keys(keys[:], scratch[:], 0, 32)
+	testing.expect(
+		t,
+		raw_data(sorted) == raw_data(scratch[:]),
+		"Constant digits were not skipped.",
+	)
+	testing.expect(t, slice.equal(sorted, []u64{0xAB_CD_01_EF, 0xAB_CD_02_EF, 0xAB_CD_03_EF}))
 }
 
 // >---------------------------------------------------------------------- Query
@@ -273,6 +368,52 @@ sort_without_writes_asserts :: proc(t: ^testing.T) {
 }
 
 @(test)
+sort_by_depth_with_changed_hierarchy_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_world(&world, mem.arena_allocator(&arena))
+	a, b, _, _, _, _, _ := spawn7(&world)
+	ecs.add_now(&world, a, .Position)
+	ecs.attach_now(&world, .Transform, a, b)
+
+	testing.expect_assert_message(
+		t,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+	)
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(private = "file")
+sort_by_depth_undeclared_system :: proc(stuff: Stuff) {
+	ecs.sort_parts_by_depth(stuff, .Position, .Transform)
+}
+
+@(test)
+sort_by_depth_without_hierarchy_read_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_world(&world, mem.arena_allocator(&arena))
+	ecs.world_schedule(&world, sort_by_depth_undeclared_system, "sys", {}, {.Position})
+
+	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
+	ecs.world_run_sync(&world)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
 query_make_ordered_kind_outside_include_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
@@ -290,6 +431,13 @@ query_make_ordered_kind_outside_include_asserts :: proc(t: ^testing.T) {
 }
 
 // >-------------------------------------------------------------------- Helpers
+
+@(private = "file")
+spawn7 :: proc(world: ^World) -> (a, b, c, d, e, f, g: ecs.Thing) {
+	return ecs.spawn(
+		world,
+	), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world)
+}
 
 @(private = "file")
 slice_equal :: proc(a, b: []ecs.Thing) -> bool {

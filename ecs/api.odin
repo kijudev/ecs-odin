@@ -432,6 +432,22 @@ sort_parts_by :: proc {
 }
 
 /*
+Sorts the parts of `kind` by the depth of their thing in the hierarchy `hierarchy`, then by thing
+idx, see `sort_parts_by_key`. Things outside the hierarchy count as depth 0, like roots. A walk
+over the sorted parts visits every parent before its children, one depth after another. Costs a
+few linear passes of a radix sort.
+
+Asserts:
+- `kind` is sortable, see `register_sortable`.
+- `hierarchy` is a registered hierarchy, rebuilt since its last change.
+- the system declared `kind` in its writes and `hierarchy` in its reads or writes (stuff variant).
+*/
+sort_parts_by_depth :: proc {
+	world_sort_parts_by_depth,
+	stuff_sort_parts_by_depth,
+}
+
+/*
 Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is dead
 by then is skipped, and THING_NIL is not recorded at all.
 
@@ -605,13 +621,13 @@ iter_roots :: proc {
 }
 
 /*
-Checks whether `ancestor` is a strict ancestor of `thing`, as of the last rebuild of the
-hierarchy.
+Checks whether `ancestor` is a strict ancestor of `thing`, read from the order.
 
-Returns false if either thing is dead or wasn't in the hierarchy at the last rebuild.
+Returns false if either thing is dead or isn't in the hierarchy.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 is_ancestor :: proc {
@@ -620,14 +636,15 @@ is_ancestor :: proc {
 }
 
 /*
-Gets every thing in the hierarchy as of its last `world_rebuild_hierarchy`: each tree in
+Gets every thing in the hierarchy, as flattened by `world_rebuild_hierarchy`: each tree in
 pre-order, roots in the order they became roots. Parents come before their children and every
 subtree is a contiguous range, see `get_hierarchy_ends`.
 
-Things killed since the last rebuild are still in it. The slice is valid until the next rebuild.
+The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_order :: proc {
@@ -642,6 +659,7 @@ The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_depths :: proc {
@@ -657,6 +675,7 @@ The slice is valid until the next rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_hierarchy_ends :: proc {
@@ -667,11 +686,12 @@ get_hierarchy_ends :: proc {
 /*
 Gets the thing's subtree from `get_hierarchy_order`, starting with the thing itself.
 
-Returns nil if the thing is dead or wasn't in the hierarchy at the last rebuild. The slice is
-valid until the next rebuild.
+Returns nil if the thing is dead or isn't in the hierarchy. The slice is valid until the next
+rebuild.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 get_subtree :: proc {

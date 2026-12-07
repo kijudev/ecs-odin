@@ -310,35 +310,54 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 }
 
 @(test)
-hierarchy_query_sees_the_last_rebuild :: proc(t: ^testing.T) {
+hierarchy_query_make_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
 	world: World
-	make_world(&world)
-	defer ecs.world_destroy(&world)
-
-	a, _, c, d, e, f, g := build_tree(&world)
-
-	// Killed since the rebuild: skipped, also once its slot is reused by a thing with the parts.
+	make_world(&world, mem.arena_allocator(&arena))
+	_, _, c, _, _, _, _ := build_tree(&world)
 	ecs.kill_now(&world, c)
-	reused := ecs.spawn(&world)
-	testing.expect_value(t, reused.idx, c.idx)
-	ecs.set_now(&world, reused, .Position, Position{})
 
-	// Attached since the rebuild: not visited yet.
-	late := ecs.spawn(&world)
-	ecs.set_now(&world, late, .Position, Position{})
-	ecs.attach_now(&world, .Transform, late, g)
+	testing.expect_assert_message(
+		t,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+	)
+	_ = ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	testing.fail_now(t, "The call did not assert.")
+}
 
+@(test)
+hierarchy_query_reset_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	@(static) backing: [512 * mem.Kilobyte]byte
+	arena: mem.Arena
+	mem.arena_init(&arena, backing[:])
+
+	world: World
+	make_world(&world, mem.arena_allocator(&arena))
+	_, _, _, _, _, _, g := build_tree(&world)
 	query := ecs.hierarchy_query_make(
 		ecs.stuff_make_unrestricted(&world),
 		.Transform,
 		{.Position},
 		{},
 	)
-	expect_collected(t, &query, {a, d, g, e, f})
+	ecs.attach_now(&world, .Transform, ecs.spawn(&world), g)
 
-	ecs.world_rebuild_hierarchy(&world, .Transform)
+	testing.expect_assert_message(
+		t,
+		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
+	)
 	ecs.hierarchy_query_reset(&query)
-	expect_collected(t, &query, {a, d, g, late, e, f})
+	testing.fail_now(t, "The call did not assert.")
 }
 
 @(test)

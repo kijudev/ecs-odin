@@ -32,6 +32,18 @@ Sort_Pool :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	allocator:  mem.Allocator,
 }
 
+// The packed key of sort_pool_sort_by_depth: depth, then thing idx, then the slot it came from.
+@(private = "file")
+DEPTH_KEY_IDX_SHIFT :: PART_SET_SLOT_BITS
+
+@(private = "file")
+DEPTH_KEY_DEPTH_SHIFT :: DEPTH_KEY_IDX_SHIFT + THING_IDX_BITS
+
+@(private = "file")
+DEPTH_KEY_SLOT_MASK :: 1 << PART_SET_SLOT_BITS - 1
+
+#assert(DEPTH_KEY_DEPTH_SHIFT + 8 * size_of(Hierarchy_Depth) <= 64)
+
 @(private = "file")
 Sort_Pair :: struct($Key: typeid) {
 	key: Key,
@@ -170,6 +182,116 @@ sort_pool_sort_by :: proc(
 		}, &data)
 
 	sort_pool_permute(pool, kind, set, order)
+}
+
+/*
+Sorts `set`, the part set of `kind`, by the depth of each thing in `hierarchy`, then by thing idx.
+Things outside the hierarchy count as depth 0, like roots. Parents always come before their
+children. Uses a radix sort over the packed keys, so it costs a few linear passes.
+
+Asserts:
+- `kind` is sortable.
+- `set` uses the pool's allocator.
+- `hierarchy` didn't change since its last rebuild.
+*/
+sort_pool_sort_by_depth :: proc(
+	pool: ^Sort_Pool($K),
+	kind: K,
+	set: ^Part_Set,
+	hierarchy: ^Hierarchy_Set,
+) {
+	buffer := get_buffer(pool, kind, set)
+	hierarchy_set_assert_fresh(hierarchy)
+
+	things := part_set_get_things(set)
+	n := len(things)
+	all := cast_scratch(&buffer.keys, 2 * n, u64, pool.allocator)
+	keys, scratch := all[:n], all[n:]
+
+	max_depth: Hierarchy_Depth
+	for thing, slot in things {
+		depth, _ := hierarchy_set_depth(hierarchy, thing)
+		max_depth = max(max_depth, depth)
+
+		keys[slot] =
+			u64(depth) << DEPTH_KEY_DEPTH_SHIFT | u64(thing.idx) << DEPTH_KEY_IDX_SHIFT | u64(slot)
+	}
+
+	depth_bits := uint(8 * size_of(max_depth)) - uint(intrinsics.count_leading_zeros(max_depth))
+	sorted := radix_sort_keys(
+		keys,
+		scratch,
+		DEPTH_KEY_IDX_SHIFT,
+		DEPTH_KEY_DEPTH_SHIFT + depth_bits,
+	)
+
+	order := fit_order(buffer, n, pool.allocator)
+	for key, idx in sorted do order[idx] = Part_Idx(key & DEPTH_KEY_SLOT_MASK)
+
+	sort_pool_permute(pool, kind, set, order)
+}
+
+// >----------------------------------------------------------------- Radix sort
+
+/*
+Sorts `keys` by their bits from `low_bit` up to `high_bit`, smallest first, with an LSD radix sort
+of 8 bits per pass, ping-ponging with `scratch`. The bits outside the range are carried along
+without being compared, and keys equal in the range keep their order. A pass whose digit is the
+same in every key is skipped, so only the bits that actually differ cost anything.
+
+Returns the sorted keys, which are either `keys` or the start of `scratch`.
+
+Asserts:
+- `scratch` is at least as long as `keys`.
+- `low_bit` <= `high_bit` <= 64.
+*/
+radix_sort_keys :: proc(keys, scratch: []u64, low_bit, high_bit: uint) -> []u64 {
+	fmt.assertf(
+		len(scratch) >= len(keys),
+		"Radix sort scratch holds %v keys, it needs %v.",
+		len(scratch),
+		len(keys),
+	)
+	fmt.assertf(
+		low_bit <= high_bit && high_bit <= 64,
+		"Radix sort bits %v to %v are out of range.",
+		low_bit,
+		high_bit,
+	)
+
+	n := len(keys)
+	passes := int((high_bit - low_bit + 7) / 8)
+	if n < 2 || passes == 0 do return keys
+
+	// Every histogram in one read pass.
+	counts: [8][256]u32
+	for key in keys {
+		for pass in 0 ..< passes {
+			counts[pass][(key >> (low_bit + uint(pass) * 8)) & 0xFF] += 1
+		}
+	}
+
+	src, dst := keys, scratch[:n]
+	for pass in 0 ..< passes {
+		shift := low_bit + uint(pass) * 8
+		count := &counts[pass]
+		if count[(src[0] >> shift) & 0xFF] == u32(n) do continue
+
+		offset: u32
+		for &c in count {
+			c, offset = offset, offset + c
+		}
+
+		for key in src {
+			digit := (key >> shift) & 0xFF
+			dst[count[digit]] = key
+			count[digit] += 1
+		}
+
+		src, dst = dst, src
+	}
+
+	return src
 }
 
 // >------------------------------------------------------------------ Internals

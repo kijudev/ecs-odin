@@ -160,12 +160,12 @@ query_write_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -
 
 /*
 Makes a query ready for the first `hierarchy_query_iter` that walks the order of the hierarchy of
-`kind`. It sees the order of the last rebuild: things killed since then are skipped, things
-attached since then only show up after the next rebuild. Things in the hierarchy without the parts
-are skipped, their children are still visited.
+`kind`. The hierarchy has to be rebuilt since its last change. Things in the hierarchy without the
+parts are skipped, their children are still visited.
 
 Asserts:
 - `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
 - `include` is not empty.
 - no kind is in both `include` and `exclude`.
 - every kind of `include` is a registered part.
@@ -179,6 +179,7 @@ hierarchy_query_make :: proc(
 ) -> Hierarchy_Query(K) {
 	set := hierarchy_pool_get_set(&stuff.world.hierarchy_pool, kind)
 	stuff_assert_reads(stuff, kind)
+	hierarchy_set_assert_fresh(set)
 
 	return Hierarchy_Query(K) {
 		base = base_make(stuff, include, exclude),
@@ -187,8 +188,14 @@ hierarchy_query_make :: proc(
 	}
 }
 
-/* Starts the iteration over. */
+/*
+Starts the iteration over.
+
+Asserts:
+- the hierarchy didn't change since its last rebuild.
+*/
 hierarchy_query_reset :: proc(query: ^Hierarchy_Query($K)) {
+	hierarchy_set_assert_fresh(query.set)
 	query.thing = {}
 	query.pos = 0
 }
@@ -198,10 +205,11 @@ Moves to the next matching thing, for `for thing in hierarchy_query_iter(&query)
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
 Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
-`_later` procs for that. Rebuilding the hierarchy while iterating is not supported.
+`_later` procs for that. Changing or rebuilding the hierarchy while iterating is not supported,
+the iteration doesn't check it.
 */
 hierarchy_query_iter :: #force_inline proc(query: ^Hierarchy_Query($K)) -> (Thing, bool) {
-	order := hierarchy_set_order(query.set)
+	order := query.set.order[:query.set.order_count]
 	things := &query.stuff.world.thing_pool
 
 	#no_bounds_check for query.pos < len(order) {
@@ -277,8 +285,7 @@ hierarchy_query_get_parent :: proc(query: ^Hierarchy_Query($K)) -> Thing {
 
 /*
 Gets the part of the current thing's parent. Meant for propagating values down a tree: the parent
-was visited before the current thing, unless the thing moved to a new parent since the last
-rebuild. Rebuild before the pass to rule that out.
+was visited before the current thing.
 
 Returns a copy of the part and true, or false if the current thing is a root or its parent
 doesn't have the part.
@@ -301,10 +308,11 @@ hierarchy_query_get_parent_part :: proc(
 }
 
 /*
-Gets the depth of the current thing, as of the last rebuild. Roots are at depth 0.
+Gets the depth of the current thing. Roots are at depth 0.
 
 Asserts:
 - the query has a current thing.
+- the hierarchy didn't change since its last rebuild.
 */
 hierarchy_query_get_depth :: proc(query: ^Hierarchy_Query($K)) -> Hierarchy_Depth {
 	assert_current(&query.base)
@@ -317,6 +325,7 @@ subtree. The current thing stays current until then.
 
 Asserts:
 - the query has a current thing.
+- the hierarchy didn't change since its last rebuild.
 */
 hierarchy_query_skip_subtree :: proc(query: ^Hierarchy_Query($K)) {
 	assert_current(&query.base)

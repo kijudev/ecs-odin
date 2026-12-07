@@ -320,6 +320,13 @@ world_sort_parts_by_key :: proc(
 	sort_pool_sort_by_key(&world.sort_pool, kind, &world.part_pool.sets[kind], T, key)
 }
 
+/* See sort_parts_by_depth. */
+world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
+	part_pool_assert_registered(&world.part_pool, kind)
+	set := hierarchy_pool_get_set(&world.hierarchy_pool, hierarchy)
+	sort_pool_sort_by_depth(&world.sort_pool, kind, &world.part_pool.sets[kind], set)
+}
+
 /* See sort_parts_by. */
 world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
 	part_pool_assert_type(&world.part_pool, kind, T)
