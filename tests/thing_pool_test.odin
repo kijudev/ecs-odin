@@ -195,3 +195,70 @@ thing_pool_gen_wraps_around_after_max_gen_reuses :: proc(t: ^testing.T) {
 	testing.expect_value(t, prev.gen, first.gen)
 	testing.expect(t, ecs.thing_pool_is_alive(&pool, first))
 }
+
+// >----------------------------------------------------------------------- Iter
+
+@(test)
+thing_pool_iter_alive_on_empty_pool_yields_nothing :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	it := ecs.thing_pool_iter_alive(&pool)
+	_, ok := ecs.thing_pool_iter(&it)
+	testing.expect(t, !ok)
+}
+
+@(test)
+thing_pool_iter_alive_skips_dead_and_yields_reused_gen :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	b := ecs.thing_pool_spawn(&pool)
+	c := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_kill(&pool, a)
+	ecs.thing_pool_kill(&pool, c)
+	d := ecs.thing_pool_spawn(&pool) // Reuses c's slot with a new gen.
+
+	visited: [dynamic]ecs.Thing
+	defer delete(visited)
+	it := ecs.thing_pool_iter_alive(&pool)
+	for thing in ecs.thing_pool_iter(&it) do append(&visited, thing)
+
+	testing.expect_value(t, len(visited), 2)
+	if len(visited) == 2 {
+		testing.expect_value(t, visited[0], b)
+		testing.expect_value(t, visited[1], d)
+	}
+}
+
+@(test)
+thing_pool_iter_alive_survives_kills_while_iterating :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	b := ecs.thing_pool_spawn(&pool)
+	c := ecs.thing_pool_spawn(&pool)
+
+	visited: [dynamic]ecs.Thing
+	defer delete(visited)
+	it := ecs.thing_pool_iter_alive(&pool)
+	for thing in ecs.thing_pool_iter(&it) {
+		append(&visited, thing)
+		// Kill the current thing and one ahead of the iterator.
+		if thing == a {
+			ecs.thing_pool_kill(&pool, a)
+			ecs.thing_pool_kill(&pool, b)
+		}
+	}
+
+	testing.expect_value(t, len(visited), 2)
+	if len(visited) == 2 {
+		testing.expect_value(t, visited[0], a)
+		testing.expect_value(t, visited[1], c)
+	}
+}

@@ -34,6 +34,12 @@ Handle_Pool :: struct($T: typeid) {
 	allocator:  mem.Allocator,
 }
 
+/* Iterates the alive handles of a pool in slot order. */
+Handle_Iter :: struct($T: typeid) {
+	pool: ^Handle_Pool(T),
+	idx:  int,
+}
+
 /* The current `gen` of a slot and whether a handle to it is alive. */
 Handle_Slot :: bit_field u16 {
 	gen:      Handle_Gen | HANDLE_GEN_BITS,
@@ -188,4 +194,27 @@ handle_pool_kill_unchecked :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) {
 	slot.is_alive = false
 	pool.free[pool.free_count] = handle.idx
 	pool.free_count += 1
+}
+
+/* Makes an iterator over the alive handles, in slot order. */
+handle_pool_iter_alive :: proc(pool: ^Handle_Pool($T)) -> Handle_Iter(T) {
+	return Handle_Iter(T){pool = pool, idx = 1}
+}
+
+/*
+Advances the iterator. Killing handles while iterating is fine, the current one included. A handle
+spawned while iterating is visited only if its slot is past the iterator.
+
+Returns the next alive handle and true, or false once every slot was visited.
+*/
+handle_pool_iter :: proc(it: ^Handle_Iter($T)) -> (Handle(T), bool) {
+	for it.idx < it.pool.slots_next {
+		idx := it.idx
+		it.idx += 1
+
+		slot := it.pool.slots[idx]
+		if slot.is_alive do return handle_make(T, Handle_Idx(idx), slot.gen), true
+	}
+
+	return {}, false
 }

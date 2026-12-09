@@ -44,6 +44,32 @@ stuff_spawns_and_kills_in_the_world :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.count_free(stuff), 2)
 }
 
+@(test)
+stuff_get_kinds_only_has_declared_kinds :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	thing := ecs.world_spawn(&world)
+	ecs.set_now(&world, thing, .Position, Position{})
+	ecs.set_now(&world, thing, .Velocity, Velocity{})
+	ecs.set_now(&world, thing, .Tag, Tag{})
+
+	all := ecs.stuff_make_unrestricted(&world)
+	testing.expect_value(t, ecs.get_kinds(all, thing), bit_set[Kind]{.Position, .Velocity, .Tag})
+
+	stuff := ecs.stuff_make_restricted(
+		&world,
+		{name = "manual", reads = {.Position}, writes = {.Tag, .Health}},
+	)
+	testing.expect_value(t, ecs.get_kinds(stuff, thing), bit_set[Kind]{.Position, .Tag})
+
+	it := ecs.iter_alive(stuff)
+	visited, ok := ecs.iter(&it)
+	testing.expect(t, ok)
+	testing.expect_value(t, visited, thing)
+}
+
 // >---------------------------------------------------------------------- Parts
 
 @(test)

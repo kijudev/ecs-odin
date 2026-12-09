@@ -13,6 +13,9 @@ Thing :: Handle(Thing_Tag)
 /* Hands out and validates things, see Handle_Pool. */
 Thing_Pool :: Handle_Pool(Thing_Tag)
 
+/* Iterates the alive things of a pool, see Handle_Iter. */
+Thing_Iter :: Handle_Iter(Thing_Tag)
+
 Thing_Idx :: Handle_Idx
 Thing_Gen :: Handle_Gen
 
@@ -57,3 +60,9 @@ thing_pool_kill :: handle_pool_kill
 
 /* See handle_pool_kill_unchecked. */
 thing_pool_kill_unchecked :: handle_pool_kill_unchecked
+
+/* See handle_pool_iter_alive. */
+thing_pool_iter_alive :: handle_pool_iter_alive
+
+/* See handle_pool_iter. */
+thing_pool_iter :: handle_pool_iter

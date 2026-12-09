@@ -136,6 +136,77 @@ reset_kills_everything_keeps_registrations :: proc(t: ^testing.T) {
 	testing.expect_value(t, got, again)
 }
 
+// >--------------------------------------------------------------------- Things
+
+@(test)
+world_iter_alive_visits_every_alive_thing :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	things: [8]ecs.Thing
+	for &thing in things do thing = ecs.spawn(&world)
+	ecs.kill_now(&world, things[1])
+	ecs.kill_now(&world, things[6])
+	reused := ecs.spawn(&world)
+
+	visited: [dynamic]ecs.Thing
+	defer delete(visited)
+	it := ecs.iter_alive(&world)
+	for thing in ecs.iter(&it) {
+		testing.expect(t, ecs.is_alive(&world, thing))
+		append(&visited, thing)
+	}
+
+	testing.expect_value(t, len(visited), ecs.count_alive(&world))
+	testing.expect_value(t, len(visited), 7)
+	for thing in visited do testing.expect(t, thing != things[1] && thing != things[6])
+	found := false
+	for thing in visited do found ||= thing == reused
+	testing.expect(t, found)
+}
+
+@(test)
+world_get_kinds_follows_parts :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	thing := ecs.spawn(&world)
+	testing.expect_value(t, ecs.get_kinds(&world, thing), bit_set[Kind]{})
+
+	ecs.set_now(&world, thing, .Position, Position{})
+	ecs.set_now(&world, thing, .Tag, Tag{})
+	testing.expect_value(t, ecs.get_kinds(&world, thing), bit_set[Kind]{.Position, .Tag})
+
+	ecs.remove_now(&world, thing, .Position)
+	testing.expect_value(t, ecs.get_kinds(&world, thing), bit_set[Kind]{.Tag})
+
+	// Hierarchy membership is not a part kind.
+	parent := ecs.spawn(&world)
+	ecs.attach_now(&world, .Transform, thing, parent)
+	testing.expect_value(t, ecs.get_kinds(&world, thing), bit_set[Kind]{.Tag})
+}
+
+@(test)
+world_get_kinds_is_empty_for_dead_and_stale_things :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	stale := ecs.spawn(&world)
+	ecs.kill_now(&world, stale)
+	testing.expect_value(t, ecs.get_kinds(&world, stale), bit_set[Kind]{})
+
+	// The reused slot has parts, the stale thing must not see them.
+	reused := ecs.spawn(&world)
+	testing.expect_value(t, reused.idx, stale.idx)
+	ecs.set_now(&world, reused, .Position, Position{})
+	testing.expect_value(t, ecs.get_kinds(&world, reused), bit_set[Kind]{.Position})
+	testing.expect_value(t, ecs.get_kinds(&world, stale), bit_set[Kind]{})
+	testing.expect_value(t, ecs.get_kinds(&world, ecs.THING_NIL), bit_set[Kind]{})
+}
+
 // >---------------------------------------------------------------------- Parts
 
 @(test)

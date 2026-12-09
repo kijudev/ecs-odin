@@ -217,6 +217,17 @@ world_count_free :: proc(world: ^World($K)) -> int {
 	return thing_pool_count_free(&world.thing_pool)
 }
 
+/* See iter_alive. */
+world_iter_alive :: proc(world: ^World($K)) -> Thing_Iter {
+	return thing_pool_iter_alive(&world.thing_pool)
+}
+
+/* See get_kinds. */
+world_get_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K] {
+	if !thing_pool_is_alive(&world.thing_pool, thing) do return {}
+	return archetype_pool_get(&world.archetype_pool, thing)
+}
+
 // >---------------------------------------------------------------- World Parts
 
 /* See has. */

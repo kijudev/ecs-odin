@@ -87,6 +87,31 @@ count_free :: proc {
 	stuff_count_free,
 }
 
+/*
+Makes an iterator over every alive thing, in slot order. Advance it with
+`for thing in iter(&it)`. Killing things while iterating is fine, the current one included. A
+thing spawned while iterating is visited only if its slot is past the iterator.
+
+It walks every slot ever used, so it costs as much as the most things alive at once, not the
+things alive now. Meant for tools like inspectors and saving, use queries for game logic.
+*/
+iter_alive :: proc {
+	world_iter_alive,
+	stuff_iter_alive,
+}
+
+/*
+Gets the part kinds the thing has. Hierarchies and stashes are not included. On a restricted
+stuff it only has the kinds the system declared in its reads or writes, the ones `has` could ask
+about.
+
+Returns an empty set for a dead thing.
+*/
+get_kinds :: proc {
+	world_get_kinds,
+	stuff_get_kinds,
+}
+
 // >-------------------------------------------------------------------- Queries
 
 /*
@@ -144,6 +169,7 @@ iter :: proc {
 	hierarchy_children_iter,
 	hierarchy_subtree_iter,
 	dirty_iter,
+	thing_pool_iter,
 }
 
 /*
