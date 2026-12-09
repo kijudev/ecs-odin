@@ -13,7 +13,7 @@ part_set_init_creates_empty_set :: proc(t: ^testing.T) {
 	ecs.part_set_init(&set, type_info_of(Position))
 	defer ecs.part_set_destroy(&set)
 
-	testing.expect_value(t, set.parts_size, 0)
+	testing.expect_value(t, set.parts_count, 0)
 	testing.expect_value(t, set.parts_capacity, 0)
 }
 
@@ -35,7 +35,7 @@ part_set_reset_removes_all_parts :: proc(t: ^testing.T) {
 	ecs.part_set_reset(&set)
 
 	testing.expect_value(t, destroyed_count, 2)
-	testing.expect_value(t, set.parts_size, 0)
+	testing.expect_value(t, set.parts_count, 0)
 	testing.expect(t, !ecs.part_set_has(&set, a))
 	testing.expect(t, !ecs.part_set_has(&set, b))
 
@@ -79,7 +79,7 @@ part_set_insert_copies_part :: proc(t: ^testing.T) {
 	part := (^Position)(ecs.part_set_get(&set, thing))
 	testing.expect(t, part != nil)
 	testing.expect_value(t, part^, Position{1, 2})
-	testing.expect_value(t, set.parts_size, 1)
+	testing.expect_value(t, set.parts_count, 1)
 }
 
 @(test)
@@ -119,7 +119,7 @@ part_set_insert_existing_overwrites :: proc(t: ^testing.T) {
 	ecs.part_set_insert(&set, thing, &second)
 
 	testing.expect_value(t, destroyed_count, 1)
-	testing.expect_value(t, set.parts_size, 1)
+	testing.expect_value(t, set.parts_count, 1)
 	testing.expect_value(t, (^Position)(ecs.part_set_get(&set, thing))^, second)
 }
 
@@ -159,7 +159,7 @@ part_set_insert_grows_capacity :: proc(t: ^testing.T) {
 		ecs.part_set_insert(&set, thing, &value)
 	}
 
-	testing.expect_value(t, set.parts_size, len(spawned))
+	testing.expect_value(t, set.parts_count, len(spawned))
 	testing.expect(t, set.parts_capacity >= len(spawned))
 
 	for thing, i in spawned {
@@ -270,10 +270,7 @@ part_set_insert_asserts_for_stale_thing :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-	allocator := mem.arena_allocator(&arena)
+	allocator := assert_allocator()
 
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)
@@ -296,10 +293,7 @@ part_set_insert_asserts_for_part_left_by_stale_thing :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-	allocator := mem.arena_allocator(&arena)
+	allocator := assert_allocator()
 
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)
@@ -340,7 +334,7 @@ part_set_remove_keeps_other_parts :: proc(t: ^testing.T) {
 	// Removing the first part moves the last one into its slot.
 	testing.expect(t, ecs.part_set_remove(&set, spawned[0]))
 	testing.expect_value(t, destroyed_count, 1)
-	testing.expect_value(t, set.parts_size, 3)
+	testing.expect_value(t, set.parts_count, 3)
 	testing.expect(t, !ecs.part_set_has(&set, spawned[0]))
 
 	for thing, i in spawned[1:] {
@@ -393,7 +387,7 @@ part_set_supports_zero_sized_parts :: proc(t: ^testing.T) {
 
 	testing.expect(t, ecs.part_set_get(&set, a) != nil)
 	testing.expect(t, ecs.part_set_has(&set, b))
-	testing.expect_value(t, set.parts_size, 2)
+	testing.expect_value(t, set.parts_count, 2)
 
 	testing.expect(t, ecs.part_set_remove(&set, a))
 	testing.expect(t, ecs.part_set_get(&set, a) == nil)
@@ -450,10 +444,7 @@ part_set_permute_out_of_range_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-	allocator := mem.arena_allocator(&arena)
+	allocator := assert_allocator()
 
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)

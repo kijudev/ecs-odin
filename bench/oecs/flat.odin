@@ -108,9 +108,9 @@ remove_d :: proc(s: ^Sampler, n: int) -> f64 {
 
 // >-------------------------------------------------------------------- Queries
 
-query :: proc(stuff: Stuff, $include: bit_set[Kind], exclude: bit_set[Kind] = {}) {
-	q := ecs.query_make(stuff, include, exclude)
-	for _ in ecs.query_iter(&q) {
+query :: proc(handle: $H, $include: bit_set[Kind], exclude: bit_set[Kind] = {}) {
+	q := ecs.query_make(handle, include, exclude)
+	for _ in ecs.iter(&q) {
 		a := ecs.write_part(&q, .A, Part)
 		x: f32 = 1
 		when .B in include do x += ecs.get_part(&q, .B, Part).x
@@ -125,7 +125,7 @@ uniform :: proc(s: ^Sampler, n: int, $include: bit_set[Kind]) -> f64 {
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for repeated(s, n) do query(ecs.stuff_make_unrestricted(&w), include)
+	for repeated(s, n) do query(&w, include)
 
 	return sum_x(&w, .A)
 }
@@ -136,7 +136,7 @@ exclude :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 	for i := 0; i < n; i += 2 do ecs.add_now(&w, things[i], .Tag)
 
-	for repeated(s, n) do query(ecs.stuff_make_unrestricted(&w), {.A, .B}, {.Tag})
+	for repeated(s, n) do query(&w, {.A, .B}, {.Tag})
 
 	return sum_x(&w, .A)
 }
@@ -146,7 +146,7 @@ sparse :: proc(s: ^Sampler, n: int) -> f64 {
 	make_sparse(&w, n, 100)
 	defer ecs.world_destroy(&w)
 
-	for repeated(s, n) do query(ecs.stuff_make_unrestricted(&w), {.A, .B})
+	for repeated(s, n) do query(&w, {.A, .B})
 
 	return sum_x(&w, .A)
 }
@@ -156,7 +156,7 @@ fragmented :: proc(s: ^Sampler, n: int) -> f64 {
 	make_fragmented(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for repeated(s, n) do query(ecs.stuff_make_unrestricted(&w), {.A, .B})
+	for repeated(s, n) do query(&w, {.A, .B})
 
 	return sum_x(&w, .A)
 }
@@ -282,7 +282,7 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 		things[perm[j]] = t
 	}
 
-	query(ecs.stuff_make_unrestricted(w), {.A, .B})
+	query(w, {.A, .B})
 }
 
 churn :: proc(s: ^Sampler, n: int) -> f64 {
@@ -303,7 +303,7 @@ churn_after :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 	for frame in 0 ..< FRAMES do churn_frame(&w, n, frame)
 
-	for repeated(s, n) do query(ecs.stuff_make_unrestricted(&w), {.A, .B, .C, .D})
+	for repeated(s, n) do query(&w, {.A, .B, .C, .D})
 
 	return sum_x(&w, .A)
 }
@@ -325,7 +325,7 @@ churn_tag :: proc(s: ^Sampler, n: int) -> f64 {
 			}
 			for j in first ..< first + per do ecs.add_now(&w, things[perm[j]], .Tag)
 
-			query(ecs.stuff_make_unrestricted(&w), {.A, .B}, {.Tag})
+			query(&w, {.A, .B}, {.Tag})
 		}
 	}
 

@@ -96,7 +96,7 @@ hierarchy_expect_iter :: proc(
 	loc := #caller_location,
 ) {
 	i := 0
-	for thing in ecs.hierarchy_children_iter(it) {
+	for thing in ecs.iter(it) {
 		if i < len(idxs) do testing.expect_value(t, thing.idx, idxs[i], loc)
 		i += 1
 	}
@@ -104,21 +104,6 @@ hierarchy_expect_iter :: proc(
 }
 
 // >------------------------------------------------------------------ Lifecycle
-
-@(test)
-hierarchy_set_init_creates_empty_set :: proc(t: ^testing.T) {
-	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY)
-	defer ecs.hierarchy_set_destroy(&set)
-
-	testing.expect_value(t, ecs.hierarchy_set_capacity(&set), ecs.HIERARCHY_SET_MIN_CAPACITY)
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 0)
-	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
-	testing.expect_value(t, len(ecs.hierarchy_set_order(&set)), 0)
-
-	ecs.hierarchy_set_rebuild(&set)
-	testing.expect_value(t, len(ecs.hierarchy_set_order(&set)), 0)
-}
 
 @(test)
 hierarchy_set_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
@@ -458,7 +443,7 @@ hierarchy_set_iter_subtree_stays_inside :: proc(t: ^testing.T) {
 	for c in cases {
 		got: [dynamic; 8]ecs.Thing_Idx
 		it := ecs.hierarchy_set_iter_subtree(&set, h(c.thing))
-		for thing in ecs.hierarchy_subtree_iter(&it) do append(&got, thing.idx)
+		for thing in ecs.iter(&it) do append(&got, thing.idx)
 
 		if !testing.expect_value(t, len(got), len(c.idxs)) do continue
 		for idx, i in got do testing.expect_value(t, idx, c.idxs[i])
@@ -609,16 +594,16 @@ hierarchy_set_attach_to_self_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 	hierarchy_build(&set)
 
-	testing.expect_assert_message(t, "Hierarchy thing 2 can't be attached to itself.")
+	testing.expect_assert_message(
+		t,
+		"Hierarchy thing 2 can't be attached to itself or its descendant 2.",
+	)
 	ecs.hierarchy_set_attach(&set, hierarchy_thing(2), hierarchy_thing(2))
 	testing.fail_now(t, "The call did not assert.")
 }
@@ -628,16 +613,16 @@ hierarchy_set_attach_to_descendant_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 	hierarchy_build(&set)
 
-	testing.expect_assert_message(t, "Hierarchy thing 1 can't be attached to its descendant 4.")
+	testing.expect_assert_message(
+		t,
+		"Hierarchy thing 1 can't be attached to itself or its descendant 4.",
+	)
 	ecs.hierarchy_set_attach(&set, hierarchy_thing(1), hierarchy_thing(4))
 	testing.fail_now(t, "The call did not assert.")
 }
@@ -647,13 +632,10 @@ hierarchy_set_stale_thing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 	hierarchy_build(&set)
 
 	testing.expect_assert_message(t, "Hierarchy thing 2 has gen 1, the hierarchy holds gen 0.")
@@ -666,13 +648,10 @@ hierarchy_set_nil_thing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 
 	testing.expect_assert_message(t, "Hierarchy thing can't be THING_NIL.")
 	ecs.hierarchy_set_attach(&set, hierarchy_thing(1), ecs.THING_NIL)
@@ -684,13 +663,10 @@ hierarchy_set_thing_out_of_range_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 
 	testing.expect_assert_message(t, "Hierarchy thing idx 64 is out of range, the capacity is 64.")
 	ecs.hierarchy_set_parent(&set, hierarchy_thing(64))
@@ -720,9 +696,10 @@ hierarchy_set_rebuild_too_deep_asserts :: proc(t: ^testing.T) {
 	@(static) backing: [4 * mem.Megabyte]byte
 	arena: mem.Arena
 	mem.arena_init(&arena, backing[:])
+	allocator := mem.arena_allocator(&arena)
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, 1 << 17, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, 1 << 17, allocator)
 	hierarchy_build_chain(&set, ecs.HIERARCHY_MAX_DEPTH + 2)
 
 	testing.expect_assert_message(t, "Hierarchy is deeper than HIERARCHY_MAX_DEPTH (65535).")
@@ -735,13 +712,10 @@ hierarchy_set_order_asserts_when_dirty :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the set from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Hierarchy_Set
-	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 	hierarchy_build(&set)
 	ecs.hierarchy_set_rebuild(&set)
 	ecs.hierarchy_set_detach(&set, hierarchy_thing(2))

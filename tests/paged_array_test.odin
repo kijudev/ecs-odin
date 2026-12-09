@@ -11,22 +11,6 @@ Struct_Array :: ecs.Paged_Array(Position, 2, 4)
 // >------------------------------------------------------------------ Lifecycle
 
 @(test)
-paged_array_init_creates_empty_array :: proc(t: ^testing.T) {
-	arr: Small_Array
-	ecs.paged_array_init(&arr)
-	defer ecs.paged_array_destroy(&arr)
-
-	testing.expect_value(t, ecs.paged_array_capacity(&arr), 32)
-	testing.expect_value(t, ecs.paged_array_count_pages(&arr), 0)
-
-	for i in 0 ..< 32 {
-		testing.expect_value(t, ecs.paged_array_get(&arr, i), 0)
-		testing.expect(t, ecs.paged_array_get_ptr(&arr, i) == nil)
-		testing.expect(t, !ecs.paged_array_has_page(&arr, i))
-	}
-}
-
-@(test)
 paged_array_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)

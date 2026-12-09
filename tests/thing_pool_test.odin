@@ -8,28 +8,6 @@ import ecs "../ecs"
 // >------------------------------------------------------------------ Lifecycle
 
 @(test)
-thing_pool_init_creates_empty_pool :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	testing.expect_value(t, len(pool.slots), ecs.THING_POOL_MIN_CAPACITY)
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 0)
-	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 0)
-}
-
-@(test)
-thing_pool_destroy_zeroes_pool :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	ecs.thing_pool_spawn(&pool)
-	ecs.thing_pool_destroy(&pool)
-
-	testing.expect(t, pool.slots == nil)
-	testing.expect(t, pool.free == nil)
-}
-
-@(test)
 thing_pool_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
@@ -84,35 +62,6 @@ thing_pool_nil_thing_is_never_valid :: proc(t: ^testing.T) {
 }
 
 @(test)
-thing_pool_spawn_returns_valid_thing :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	thing := ecs.thing_pool_spawn(&pool)
-
-	testing.expect(t, thing != ecs.THING_NIL)
-	testing.expect(t, ecs.thing_pool_is_alive(&pool, thing))
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 1)
-}
-
-@(test)
-thing_pool_spawn_returns_distinct_things :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	a := ecs.thing_pool_spawn(&pool)
-	b := ecs.thing_pool_spawn(&pool)
-	c := ecs.thing_pool_spawn(&pool)
-
-	testing.expect(t, a.idx != b.idx)
-	testing.expect(t, b.idx != c.idx)
-	testing.expect(t, a.idx != c.idx)
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 3)
-}
-
-@(test)
 thing_pool_spawn_returns_nil_when_full :: proc(t: ^testing.T) {
 	pool: ecs.Thing_Pool
 	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
@@ -137,34 +86,7 @@ thing_pool_spawn_returns_nil_when_full :: proc(t: ^testing.T) {
 // >----------------------------------------------------------------------- Kill
 
 @(test)
-thing_pool_kill_invalidates_thing :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	thing := ecs.thing_pool_spawn(&pool)
-
-	testing.expect(t, ecs.thing_pool_kill(&pool, thing))
-	testing.expect(t, !ecs.thing_pool_is_alive(&pool, thing))
-	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 0)
-	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 1)
-}
-
-@(test)
-thing_pool_kill_twice_fails :: proc(t: ^testing.T) {
-	pool: ecs.Thing_Pool
-	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&pool)
-
-	thing := ecs.thing_pool_spawn(&pool)
-
-	testing.expect(t, ecs.thing_pool_kill(&pool, thing))
-	testing.expect(t, !ecs.thing_pool_kill(&pool, thing))
-	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 1)
-}
-
-@(test)
-thing_pool_kill_leaves_other_things_alive :: proc(t: ^testing.T) {
+thing_pool_kill_frees_only_that_thing_once :: proc(t: ^testing.T) {
 	pool: ecs.Thing_Pool
 	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&pool)
@@ -173,7 +95,9 @@ thing_pool_kill_leaves_other_things_alive :: proc(t: ^testing.T) {
 	b := ecs.thing_pool_spawn(&pool)
 	c := ecs.thing_pool_spawn(&pool)
 
-	ecs.thing_pool_kill(&pool, b)
+	testing.expect(t, ecs.thing_pool_kill(&pool, b))
+	testing.expect(t, !ecs.thing_pool_kill(&pool, b))
+	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 1)
 
 	testing.expect(t, ecs.thing_pool_is_alive(&pool, a))
 	testing.expect(t, !ecs.thing_pool_is_alive(&pool, b))

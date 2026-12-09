@@ -26,7 +26,7 @@ hierarchy_pool_allocates_on_register :: proc(t: ^testing.T) {
 	testing.expect(t, len(track.allocation_map) > 0)
 
 	set := ecs.hierarchy_pool_get_set(&pool, .Transform)
-	testing.expect_value(t, ecs.hierarchy_set_capacity(set), ecs.HIERARCHY_SET_MIN_CAPACITY)
+	testing.expect_value(t, len(set.nodes), ecs.HIERARCHY_SET_MIN_CAPACITY)
 
 	ecs.hierarchy_pool_register(&pool, .Inside)
 	ecs.hierarchy_pool_destroy(&pool)
@@ -90,13 +90,10 @@ hierarchy_pool_register_twice_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the sets from the stack instead of the heap.
-	backing: [8 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: Hierarchy_Pool
-	ecs.hierarchy_pool_init(&pool, ecs.HIERARCHY_SET_MIN_CAPACITY, mem.arena_allocator(&arena))
+	ecs.hierarchy_pool_init(&pool, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 	ecs.hierarchy_pool_register(&pool, .Transform)
 
 	testing.expect_assert_message(t, "Hierarchy kind Transform is already registered.")

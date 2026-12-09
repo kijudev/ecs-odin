@@ -7,28 +7,7 @@ import "core:slice"
 
 // >-------------------------------------------------------- Constants and Types
 
-/*
-The scratch of one sortable part kind, kept between sorts: the new slot order and the keys it was
-sorted by, typed only during a sort. The spare things and parts the order is applied with belong
-to the part set, see part_set_permute.
-*/
-Sort_Buffer :: struct {
-	order: []Part_Idx,
-	keys:  []byte,
-}
-
-/*
-Holds a Sort_Buffer per sortable part kind. Nothing is allocated until a kind is sorted, then the
-buffers grow with its part set and stay allocated. Each kind has its own, so different kinds can
-be sorted at the same time.
-*/
-Sort_Pool :: struct($K: typeid) where intrinsics.type_is_enum(K) {
-	buffers:    [K]Sort_Buffer,
-	registered: bit_set[K],
-	allocator:  mem.Allocator,
-}
-
-/* The mask of the slot in a key of sort_pool_sort_packed. */
+/* The mask of the slot in a key of part_set_sort_packed. */
 SORT_PACKED_SLOT_MASK :: 1 << PART_SET_SLOT_BITS - 1
 
 @(private = "file")
@@ -38,106 +17,50 @@ Sort_Pair :: struct($Key: typeid) {
 }
 
 @(private = "file")
-Sort_Zero_Sized: byte
-
-@(private = "file")
 Sort_Less_Data :: struct($T: typeid) {
 	parts: []T,
 	less:  proc(a, b: T) -> bool,
 }
 
-// >------------------------------------------------------------------ Sort_Pool
-
-/* Initializes the pool with no kinds registered. Nothing is allocated here. */
-sort_pool_init :: proc(pool: ^Sort_Pool($K), allocator: mem.Allocator = context.allocator) {
-	pool^ = Sort_Pool(K) {
-		allocator = allocator,
-	}
-}
-
-/* Frees every buffer with the allocator the pool was initialized with and zeroes the pool. */
-sort_pool_destroy :: proc(pool: ^Sort_Pool($K)) {
-	for kind in pool.registered {
-		buffer := &pool.buffers[kind]
-		delete(buffer.order, pool.allocator)
-		delete(buffer.keys, pool.allocator)
-	}
-
-	pool^ = Sort_Pool(K){}
-}
+// >------------------------------------------------------------------- Part_Set
 
 /*
-Makes `kind` sortable. Nothing is allocated until its first sort.
+Sorts the set by the key `key` gives for each part, smallest first. Keys are computed once per
+part. The sort is not stable, but the same parts in the same order always sort the same way.
 
 Asserts:
-- `kind` is not registered yet.
-*/
-sort_pool_register :: proc(pool: ^Sort_Pool($K), kind: K) {
-	fmt.assertf(kind not_in pool.registered, "Sort kind %v is already registered.", kind)
-	pool.registered += {kind}
-}
-
-/* Checks whether `kind` is sortable. */
-sort_pool_is_registered :: proc(pool: ^Sort_Pool($K), kind: K) -> bool {
-	return kind in pool.registered
-}
-
-/* Asserts that `kind` is sortable, reporting `loc`. Disabled with ODIN_DISABLE_ASSERT. */
-@(disabled = ODIN_DISABLE_ASSERT)
-sort_pool_assert_registered :: proc(pool: ^Sort_Pool($K), kind: K, loc := #caller_location) {
-	fmt.assertf(kind in pool.registered, "Sort kind %v is not registered.", kind, loc = loc)
-}
-
-/*
-Sorts `set`, the part set of `kind`, by the key `key` gives for each part, smallest first. Keys
-are computed once per part. The sort is not stable, but the same parts in the same order always
-sort the same way.
-
-Asserts:
-- `kind` is sortable.
 - `T` has the size of the set's parts.
 */
-sort_pool_sort_by_key :: proc(
-	pool: ^Sort_Pool($K),
-	kind: K,
+part_set_sort_by_key :: proc(
 	set: ^Part_Set,
 	$T: typeid,
 	key: proc(part: T) -> $Key,
 ) where intrinsics.type_is_ordered(Key) {
-	buffer := get_buffer(pool, kind)
-	parts := typed_parts(set, T)
+	parts := parts_typed(set, T)
 
-	pairs := cast_scratch(&buffer.keys, len(parts), Sort_Pair(Key), pool.allocator)
+	pairs := cast_scratch(set, len(parts), Sort_Pair(Key))
 	for &pair, idx in pairs do pair = {key(parts[idx]), Part_Idx(idx)}
 
 	slice.sort_by(pairs, proc(a, b: Sort_Pair(Key)) -> bool {return a.key < b.key})
 
-	order := fit_order(buffer, len(parts), pool.allocator)
+	order := fit_order(set, len(parts))
 	for pair, idx in pairs do order[idx] = pair.idx
 
 	part_set_permute(set, order)
 }
 
 /*
-Sorts `set`, the part set of `kind`, so `less` holds between every part and the ones after it.
-`less` runs on the parts in place, prefer sort_pool_sort_by_key when the key is cheap to store.
-The sort is not stable, but the same parts in the same order always sort the same way.
+Sorts the set so `less` holds between every part and the ones after it. `less` runs on the parts
+in place, prefer part_set_sort_by_key when the key is cheap to store. The sort is not stable, but
+the same parts in the same order always sort the same way.
 
 Asserts:
-- `kind` is sortable.
 - `T` has the size of the set's parts.
 */
-sort_pool_sort_by :: proc(
-	pool: ^Sort_Pool($K),
-	kind: K,
-	set: ^Part_Set,
-	$T: typeid,
-	less: proc(a, b: T) -> bool,
-) {
-	buffer := get_buffer(pool, kind)
-	parts := typed_parts(set, T)
+part_set_sort_by :: proc(set: ^Part_Set, $T: typeid, less: proc(a, b: T) -> bool) {
+	parts := parts_typed(set, T)
 
-	order := fit_order(buffer, len(parts), pool.allocator)
+	order := fit_order(set, len(parts))
 	for &entry, idx in order do entry = Part_Idx(idx)
 
 	data := Sort_Less_Data(T){parts, less}
@@ -150,45 +73,37 @@ sort_pool_sort_by :: proc(
 }
 
 /*
-Gets room for `count` packed keys of `kind`, to fill and then sort with sort_pool_sort_packed.
-Every key holds its slot in the low PART_SET_SLOT_BITS bits and what to sort by above them.
+Gets room for `count` packed keys, to fill and then sort with part_set_sort_packed. Every key
+holds its slot in the low PART_SET_SLOT_BITS bits and what to sort by above them.
 
-The slice is valid until the next sort of `kind`.
-
-Asserts:
-- `kind` is sortable.
+The slice is valid until the next sort of the set.
 */
-sort_pool_get_keys :: proc(pool: ^Sort_Pool($K), kind: K, count: int) -> []u64 {
-	buffer := get_buffer(pool, kind)
-
+part_set_get_sort_keys :: proc(set: ^Part_Set, count: int) -> []u64 {
 	// The second half is the scratch of the radix sort.
-	return cast_scratch(&buffer.keys, 2 * count, u64, pool.allocator)[:count]
+	return cast_scratch(set, 2 * count, u64)[:count]
 }
 
 /*
-Sorts `set`, the part set of `kind`, by the keys filled in from sort_pool_get_keys, comparing
-their bits from PART_SET_SLOT_BITS up to `high_bit`. The keys have to be unique, which the slots
-in them make sure of. Uses a radix sort, so it costs a few linear passes.
+Sorts the set by the keys filled in from part_set_get_sort_keys, comparing their bits from
+PART_SET_SLOT_BITS up to `high_bit`. The keys have to be unique, which the slots in them make sure
+of. Uses a radix sort, so it costs a few linear passes.
 
 Asserts:
-- `kind` is sortable.
 - the keys were got for as many parts as the set has.
 - `high_bit` is between PART_SET_SLOT_BITS and 64.
 */
-sort_pool_sort_packed :: proc(pool: ^Sort_Pool($K), kind: K, set: ^Part_Set, high_bit: uint) {
-	buffer := get_buffer(pool, kind)
-	n := set.parts_size
+part_set_sort_packed :: proc(set: ^Part_Set, high_bit: uint) {
+	n := set.parts_count
 	fmt.assertf(
-		len(buffer.keys) >= 2 * n * size_of(u64),
-		"Sort kind %v has no keys for its %v parts, get them first.",
-		kind,
+		len(set.sort_keys) >= 2 * n * size_of(u64),
+		"Part set has no sort keys for its %v parts, get them first.",
 		n,
 	)
 
-	all := ([^]u64)(raw_data(buffer.keys))[:2 * n]
+	all := ([^]u64)(raw_data(set.sort_keys))[:2 * n]
 	sorted := radix_sort_keys(all[:n], all[n:], PART_SET_SLOT_BITS, high_bit)
 
-	order := fit_order(buffer, n, pool.allocator)
+	order := fit_order(set, n)
 	for key, idx in sorted do order[idx] = Part_Idx(key & SORT_PACKED_SLOT_MASK)
 
 	part_set_permute(set, order)
@@ -266,63 +181,34 @@ radix_sort_keys :: proc(keys, scratch: []u64, low_bit, high_bit: uint) -> []u64 
 // >------------------------------------------------------------------ Internals
 
 @(private = "file")
-get_buffer :: proc(pool: ^Sort_Pool($K), kind: K, loc := #caller_location) -> ^Sort_Buffer {
-	sort_pool_assert_registered(pool, kind, loc)
-	return &pool.buffers[kind]
-}
+fit_order :: proc(set: ^Part_Set, count: int) -> []Part_Idx {
+	if len(set.sort_order) < count {
+		delete(set.sort_order, set.allocator)
 
-@(private = "file")
-typed_parts :: proc(set: ^Part_Set, $T: typeid) -> []T {
-	fmt.assertf(
-		size_of(T) == set.part_size,
-		"Cannot sort parts of %v bytes as %v.",
-		set.part_size,
-		typeid_of(T),
-	)
-
-	// Zero-sized parts have no data, any non-nil address will do.
-	data := raw_data(set.parts_data)
-	if size_of(T) == 0 do data = &Sort_Zero_Sized
-
-	return ([^]T)(data)[:set.parts_size]
-}
-
-@(private = "file")
-fit_order :: proc(buffer: ^Sort_Buffer, count: int, allocator: mem.Allocator) -> []Part_Idx {
-	if len(buffer.order) < count {
-		delete(buffer.order, allocator)
-
-		order, err := make([]Part_Idx, grown_len(len(buffer.order), count), allocator)
-		if err != nil do panic("Failed to allocate memory for sort buffer.")
-		buffer.order = order
+		order, err := make([]Part_Idx, grown_capacity(len(set.sort_order), count), set.allocator)
+		if err != nil do panic("Failed to allocate memory for part set.")
+		set.sort_order = order
 	}
 
-	return buffer.order[:count]
+	return set.sort_order[:count]
 }
 
 @(private = "file")
-cast_scratch :: proc(scratch: ^[]byte, count: int, $E: typeid, allocator: mem.Allocator) -> []E {
+cast_scratch :: proc(set: ^Part_Set, count: int, $E: typeid) -> []E {
 	#assert(align_of(E) <= SORT_KEYS_ALIGN, "Sort keys are aligned to SORT_KEYS_ALIGN.")
 
 	size := count * size_of(E)
-	if len(scratch) < size {
-		delete(scratch^, allocator)
+	if len(set.sort_keys) < size {
+		delete(set.sort_keys, set.allocator)
 
 		data, err := mem.alloc_bytes_non_zeroed(
-			grown_len(len(scratch), size),
+			grown_capacity(len(set.sort_keys), size),
 			SORT_KEYS_ALIGN,
-			allocator,
+			set.allocator,
 		)
-		if err != nil do panic("Failed to allocate memory for sort buffer.")
-		scratch^ = data
+		if err != nil do panic("Failed to allocate memory for part set.")
+		set.sort_keys = data
 	}
 
-	return ([^]E)(raw_data(scratch^))[:count]
-}
-
-@(private = "file")
-grown_len :: proc(old_len: int, needed: int) -> int {
-	new_len := max(old_len, 1)
-	for new_len < needed do new_len *= 2
-	return new_len
+	return ([^]E)(raw_data(set.sort_keys))[:count]
 }

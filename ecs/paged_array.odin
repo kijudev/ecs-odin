@@ -42,11 +42,6 @@ paged_array_reset :: proc(arr: ^Paged_Array($T, $C, $S)) {
 	pages_zero_all(arr.pages[:], S)
 }
 
-/* Gets the number of elements the array can hold, allocated or not. */
-paged_array_capacity :: proc(arr: ^Paged_Array($T, $C, $S)) -> int {
-	return C * S
-}
-
 /* Counts the allocated pages. */
 paged_array_count_pages :: proc(arr: ^Paged_Array($T, $C, $S)) -> int {
 	return pages_count(arr.pages[:])

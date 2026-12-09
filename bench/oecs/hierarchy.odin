@@ -9,8 +9,8 @@ attach_all :: proc(w: ^World, n: int) {
 }
 
 propagate :: proc(w: ^World) {
-	q := ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(w), .Transform, {.Local, .Global}, {})
-	for _ in ecs.hierarchy_query_iter(&q) {
+	q := ecs.hierarchy_query_make(w, .Transform, {.Local, .Global}, {})
+	for _ in ecs.iter(&q) {
 		local := ecs.get_part(&q, .Local, Vec2)
 		global := ecs.write_part(&q, .Global, Vec2)
 		parent, has_parent := ecs.hierarchy_query_get_parent_part(&q, .Global, Vec2)
@@ -95,7 +95,7 @@ children_case :: proc(s: ^Sampler, n: int) -> f64 {
 	for repeated(s, n) {
 		for t in things {
 			children := ecs.iter_children(&w, .Transform, t)
-			for _ in ecs.hierarchy_children_iter(&children) do count += 1
+			for _ in ecs.iter(&children) do count += 1
 		}
 	}
 

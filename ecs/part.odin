@@ -15,8 +15,9 @@ Stores the parts of one kind as a sparse set: `indices` maps `thing.idx` to a sl
 `things` and `parts_data` arrays. The part type is erased, only its size and alignment are kept.
 Removing moves the last part into the hole, so the order of parts changes; part_set_permute
 reorders them on purpose, gathering into `spare_things` and `spare_parts` and swapping them in.
-The spares are only allocated by the first permute. `is_sorted` is set by a permute and cleared
-whenever a part is added or removed.
+The sorts in sort.odin keep their scratch in `sort_order` and `sort_keys` between sorts. The spares
+and the scratch are only allocated by the first permute or sort. `is_sorted` is set by a permute
+and cleared whenever a part is added or removed.
 */
 Part_Set :: struct {
 	part_size:      int,
@@ -25,9 +26,11 @@ Part_Set :: struct {
 	things:         []Thing,
 	parts_data:     []byte,
 	parts_capacity: int,
-	parts_size:     int,
+	parts_count:    int,
 	spare_things:   []Thing,
 	spare_parts:    []byte,
+	sort_order:     []Part_Idx,
+	sort_keys:      []byte,
 	is_sorted:      bool,
 	destroy_proc:   proc(part: rawptr),
 	allocator:      mem.Allocator,
@@ -72,9 +75,11 @@ part_set_init :: proc(
 		things         = nil,
 		parts_data     = nil,
 		parts_capacity = 0,
-		parts_size     = 0,
+		parts_count    = 0,
 		spare_things   = nil,
 		spare_parts    = nil,
+		sort_order     = nil,
+		sort_keys      = nil,
 		is_sorted      = false,
 		destroy_proc   = destroy,
 		allocator      = allocator,
@@ -95,6 +100,8 @@ part_set_destroy :: proc(set: ^Part_Set) {
 	delete(set.parts_data, set.allocator)
 	delete(set.spare_things, set.allocator)
 	delete(set.spare_parts, set.allocator)
+	delete(set.sort_order, set.allocator)
+	delete(set.sort_keys, set.allocator)
 	set^ = Part_Set{}
 }
 
@@ -102,7 +109,7 @@ part_set_destroy :: proc(set: ^Part_Set) {
 part_set_reset :: proc(set: ^Part_Set) {
 	parts_destroy_all(set)
 	paged_array_reset(&set.indices)
-	set.parts_size = 0
+	set.parts_count = 0
 	set.is_sorted = false
 }
 
@@ -187,9 +194,9 @@ Asserts:
 */
 part_set_insert_unchecked :: proc(set: ^Part_Set, thing: Thing, part: rawptr = nil) -> rawptr {
 	assert(thing != THING_NIL, "Cannot insert a part for THING_NIL.")
-	assert(set.parts_size < PART_SET_MAX_CAPACITY, "Part set is full.")
+	assert(set.parts_count < PART_SET_MAX_CAPACITY, "Part set is full.")
 
-	idx := set.parts_size
+	idx := set.parts_count
 	result := parts_append(set, part)
 
 	set.things[idx] = thing
@@ -217,7 +224,7 @@ part.
 */
 part_set_remove_unchecked :: proc(set: ^Part_Set, thing: Thing) {
 	idx := dense_idx_unchecked(set, thing)
-	last_idx := set.parts_size - 1
+	last_idx := set.parts_count - 1
 
 	if idx != last_idx {
 		moved := set.things[last_idx]
@@ -231,21 +238,12 @@ part_set_remove_unchecked :: proc(set: ^Part_Set, thing: Thing) {
 }
 
 /*
-Gets the raw bytes of every part, packed, in the same order as `part_set_get_things`.
-
-The slice is valid until the set gains, loses or reorders parts.
-*/
-part_set_get_parts :: proc(set: ^Part_Set) -> []byte {
-	return set.parts_data[:set.parts_size * set.part_size]
-}
-
-/*
-Gets every thing that has a part in the set, in the same order as `part_set_get_parts`.
+Gets every thing that has a part in the set, in the same order as the parts.
 
 The slice is valid until the set gains, loses or reorders parts.
 */
 part_set_get_things :: proc(set: ^Part_Set) -> []Thing {
-	return set.things[:set.parts_size]
+	return set.things[:set.parts_count]
 }
 
 /*
@@ -261,10 +259,10 @@ Asserts:
 */
 part_set_permute :: proc(set: ^Part_Set, order: []Part_Idx) {
 	fmt.assertf(
-		len(order) == set.parts_size,
+		len(order) == set.parts_count,
 		"Part set permutation has %v entries, the set has %v parts.",
 		len(order),
-		set.parts_size,
+		set.parts_count,
 	)
 
 	spares_fit(set)
@@ -272,10 +270,10 @@ part_set_permute :: proc(set: ^Part_Set, order: []Part_Idx) {
 	size := set.part_size
 	for src, dst in order {
 		fmt.assertf(
-			int(src) < set.parts_size,
+			int(src) < set.parts_count,
 			"Part set permutation entry %v is out of range, the set has %v parts.",
 			src,
-			set.parts_size,
+			set.parts_count,
 		)
 
 		set.spare_things[dst] = set.things[src]
@@ -287,21 +285,10 @@ part_set_permute :: proc(set: ^Part_Set, order: []Part_Idx) {
 	set.things, set.spare_things = set.spare_things, set.things
 	set.parts_data, set.spare_parts = set.spare_parts, set.parts_data
 
-	for thing, idx in set.things[:set.parts_size] {
+	for thing, idx in set.things[:set.parts_count] {
 		paged_array_set_unchecked(&set.indices, int(thing.idx), Part_Idx(idx + 1))
 	}
 	set.is_sorted = true
-}
-
-/*
-Gets the part at dense index `idx` without checking it, the same index as in
-`part_set_get_things`. Used by queries, which already know where they are in the set.
-
-The pointer is valid until the set gains, loses or reorders parts.
-*/
-@(private)
-part_set_get_at_unchecked :: #force_inline proc(set: ^Part_Set, idx: int) -> rawptr {
-	return parts_get_unchecked(set, idx)
 }
 
 // >------------------------------------------------------------------ Part_Pool
@@ -386,7 +373,7 @@ Asserts:
 */
 part_pool_count_parts :: proc(pool: ^Part_Pool($K), kind: K) -> int {
 	part_pool_assert_registered(pool, kind)
-	return pool.sets[kind].parts_size
+	return pool.sets[kind].parts_count
 }
 
 /*
@@ -448,9 +435,7 @@ Asserts:
 */
 part_pool_get_parts :: proc(pool: ^Part_Pool($K), kind: K, $T: typeid) -> []T {
 	part_pool_assert_type(pool, kind, T)
-
-	set := &pool.sets[kind]
-	return ([^]T)(raw_data(set.parts_data))[:set.parts_size]
+	return parts_typed(&pool.sets[kind], T)
 }
 
 /*
@@ -529,7 +514,7 @@ dense_idx_unchecked :: #force_inline proc(set: ^Part_Set, thing: Thing) -> int {
 parts_destroy_all :: proc(set: ^Part_Set) {
 	if set.destroy_proc == nil do return
 
-	for i in 0 ..< set.parts_size {
+	for i in 0 ..< set.parts_count {
 		part := parts_get_unchecked(set, i)
 		set.destroy_proc(part)
 	}
@@ -537,7 +522,7 @@ parts_destroy_all :: proc(set: ^Part_Set) {
 
 @(private = "file")
 parts_remove_swap :: proc(set: ^Part_Set, target_idx: int) {
-	last_idx := set.parts_size - 1
+	last_idx := set.parts_count - 1
 
 	target := parts_get_unchecked(set, target_idx)
 	last := parts_get_unchecked(set, last_idx)
@@ -545,7 +530,7 @@ parts_remove_swap :: proc(set: ^Part_Set, target_idx: int) {
 	if set.destroy_proc != nil do set.destroy_proc(target)
 	if target_idx != last_idx do mem.copy(target, last, set.part_size)
 
-	set.parts_size -= 1
+	set.parts_count -= 1
 }
 
 @(private = "file")
@@ -567,10 +552,10 @@ parts_append :: proc(set: ^Part_Set, part: rawptr) -> rawptr {
 
 @(private = "file")
 parts_allocate :: proc(set: ^Part_Set) -> rawptr {
-	parts_ensure_capacity(set, set.parts_size + 1)
+	parts_ensure_capacity(set, set.parts_count + 1)
 
-	part := parts_get_unchecked(set, set.parts_size)
-	set.parts_size += 1
+	part := parts_get_unchecked(set, set.parts_count)
+	set.parts_count += 1
 
 	return part
 }
@@ -586,7 +571,11 @@ parts_write :: proc(set: ^Part_Set, dst: rawptr, src: rawptr) {
 	}
 }
 
-@(private = "file")
+/*
+Gets the part at dense index `idx` without checking it, the same index as in
+`part_set_get_things`. Used by queries, which already know where they are in the set.
+*/
+@(private)
 parts_get_unchecked :: #force_inline proc(set: ^Part_Set, idx: int) -> rawptr {
 	if intrinsics.unlikely(set.part_size == 0) do return &Part_Zero_Sized
 
@@ -619,14 +608,12 @@ spares_fit :: proc(set: ^Part_Set) {
 parts_ensure_capacity :: proc(set: ^Part_Set, capacity: int) {
 	if capacity <= set.parts_capacity do return
 
-	new_capacity := set.parts_capacity
-	if new_capacity == 0 do new_capacity = 1
-	for new_capacity < capacity do new_capacity *= 2
+	new_capacity := grown_capacity(set.parts_capacity, capacity)
 
 	things, things_err := make([]Thing, new_capacity, set.allocator)
 	if things_err != nil do panic("Failed to allocate memory for part set.")
 
-	copy(things, set.things[:set.parts_size])
+	copy(things, set.things[:set.parts_count])
 	delete(set.things, set.allocator)
 	set.things = things
 
@@ -643,4 +630,28 @@ parts_ensure_capacity :: proc(set: ^Part_Set, capacity: int) {
 	}
 
 	set.parts_capacity = new_capacity
+}
+
+/* Gets the parts as a slice of `T`. Zero-sized parts get a non-nil address. */
+@(private)
+parts_typed :: proc(set: ^Part_Set, $T: typeid) -> []T {
+	fmt.assertf(
+		size_of(T) == set.part_size,
+		"Part set holds parts of %v bytes, not %v.",
+		set.part_size,
+		typeid_of(T),
+	)
+
+	data := raw_data(set.parts_data)
+	if size_of(T) == 0 do data = &Part_Zero_Sized
+
+	return ([^]T)(data)[:set.parts_count]
+}
+
+/* Doubles `capacity`, starting from 1, until it holds `needed`. */
+@(private)
+grown_capacity :: proc(capacity: int, needed: int) -> int {
+	new_capacity := max(capacity, 1)
+	for new_capacity < needed do new_capacity *= 2
+	return new_capacity
 }

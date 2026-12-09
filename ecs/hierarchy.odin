@@ -138,11 +138,6 @@ hierarchy_set_count :: proc(set: ^Hierarchy_Set) -> int {
 	return set.count
 }
 
-/* Gets the number of thing indices the set has room for. */
-hierarchy_set_capacity :: proc(set: ^Hierarchy_Set) -> int {
-	return len(set.nodes)
-}
-
 /* Checks whether the links changed since the last rebuild. */
 hierarchy_set_is_dirty :: proc(set: ^Hierarchy_Set) -> bool {
 	return set.is_dirty
@@ -183,24 +178,12 @@ Asserts:
 - `parent` isn't a descendant of `child`.
 */
 hierarchy_set_attach :: proc(set: ^Hierarchy_Set, child, parent: Thing) {
-	hierarchy_set_assert_thing(set, child)
-	hierarchy_set_assert_thing(set, parent)
 	fmt.assertf(
-		child.idx != parent.idx,
-		"Hierarchy thing %v can't be attached to itself.",
+		hierarchy_set_can_attach(set, child, parent),
+		"Hierarchy thing %v can't be attached to itself or its descendant %v.",
 		child.idx,
+		parent.idx,
 	)
-
-	when !ODIN_DISABLE_ASSERT {
-		for up := parent; up != THING_NIL; up = set.nodes[up.idx].parent {
-			fmt.assertf(
-				up.idx != child.idx,
-				"Hierarchy thing %v can't be attached to its descendant %v.",
-				child.idx,
-				parent.idx,
-			)
-		}
-	}
 
 	if set.nodes[child.idx].parent == parent do return
 

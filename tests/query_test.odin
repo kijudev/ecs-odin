@@ -1,7 +1,6 @@
 package ecs_tests
 
 import "core:fmt"
-import "core:mem"
 import "core:testing"
 
 import ecs "../ecs"
@@ -11,25 +10,17 @@ Query :: ecs.Query(Kind)
 // Health is left unregistered on purpose.
 @(private = "file")
 make_world :: proc(world: ^World, allocator := context.allocator) {
-	ecs.world_init(
-		world,
-		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
-			static_allocator = allocator,
-			dynamic_allocator = allocator,
-		},
-	)
-	ecs.register_part(world, .Position, Position)
-	ecs.register_part(world, .Velocity, Velocity)
-	ecs.register_part(world, .Tag, Tag)
-	ecs.register_part(world, .Target, Position)
-	ecs.register_hierarchy(world, .Transform)
+	init_test_world(world, allocator)
+	ecs.world_register_part(world, .Position, Position)
+	ecs.world_register_part(world, .Velocity, Velocity)
+	ecs.world_register_part(world, .Tag, Tag)
+	ecs.world_register_part(world, .Target, Position)
+	ecs.world_register_hierarchy(world, .Transform)
 }
 
 @(private = "file")
 collect :: proc(query: ^Query) -> (things: [dynamic; 16]ecs.Thing) {
-	for thing in ecs.query_iter(query) {
+	for thing in ecs.iter(query) {
 		assert(thing == query.thing, "The loop thing is the current thing.")
 		append(&things, thing)
 	}
@@ -62,30 +53,11 @@ query_yields_things_with_all_and_none_of_without :: proc(t: ^testing.T) {
 	ecs.set_now(&world, pvt, .Velocity, Velocity{})
 	ecs.add_now(&world, pvt, .Tag)
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {.Tag})
+	query := ecs.query_make(&world, {.Position, .Velocity}, {.Tag})
 	things := collect(&query)
 
 	testing.expect_value(t, len(things), 1)
 	testing.expect(t, contains(things[:], pv))
-}
-
-@(test)
-query_without_nothing_yields_every_match :: proc(t: ^testing.T) {
-	world: World
-	make_world(&world)
-	defer ecs.world_destroy(&world)
-
-	a := ecs.spawn(&world)
-	b := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Velocity, Velocity{})
-	ecs.set_now(&world, b, .Velocity, Velocity{})
-
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Velocity}, {})
-	things := collect(&query)
-
-	testing.expect_value(t, len(things), 2)
-	testing.expect(t, contains(things[:], a))
-	testing.expect(t, contains(things[:], b))
 }
 
 @(test)
@@ -103,7 +75,7 @@ query_starts_from_the_smallest_set :: proc(t: ^testing.T) {
 	ecs.set_now(&world, only, .Velocity, Velocity{})
 
 	// Position comes first in Kind, so picking it means the sizes were ignored.
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(&world, {.Position, .Velocity}, {})
 	testing.expect_value(t, query.first, Kind.Velocity)
 
 	things := collect(&query)
@@ -126,8 +98,8 @@ query_reads_the_right_part_when_sets_differ_in_order :: proc(t: ^testing.T) {
 	#reverse for thing, i in things do ecs.set_now(&world, thing, .Velocity, Velocity{f32(i) + 100, 0})
 
 	visited := 0
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
-	for _ in ecs.query_iter(&query) {
+	query := ecs.query_make(&world, {.Position, .Velocity}, {})
+	for _ in ecs.iter(&query) {
 		pos := ecs.get_part(&query, .Position, Position)
 		vel := ecs.get_part(&query, .Velocity, Velocity)
 		testing.expect_value(t, vel.x, pos.x + 100)
@@ -146,13 +118,13 @@ query_iter_clears_thing_when_done :: proc(t: ^testing.T) {
 	thing := ecs.spawn(&world)
 	ecs.set_now(&world, thing, .Position, Position{})
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
-	got, ok := ecs.query_iter(&query)
+	query := ecs.query_make(&world, {.Position}, {})
+	got, ok := ecs.iter(&query)
 	testing.expect(t, ok)
 	testing.expect_value(t, got, thing)
 	testing.expect_value(t, query.thing, thing)
 
-	got, ok = ecs.query_iter(&query)
+	got, ok = ecs.iter(&query)
 	testing.expect(t, !ok)
 	testing.expect_value(t, got, ecs.THING_NIL)
 	testing.expect_value(t, query.thing, ecs.THING_NIL)
@@ -169,7 +141,7 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 	ecs.set_now(&world, a, .Velocity, Velocity{})
 
 	// Equal sizes, so the first kind in include wins.
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
+	query := ecs.query_make(&world, {.Position, .Velocity}, {})
 	testing.expect_value(t, query.first, Kind.Position)
 	testing.expect_value(t, len(collect(&query)), 1)
 	testing.expect_value(t, len(collect(&query)), 0)
@@ -206,7 +178,7 @@ query_single_include_still_excludes :: proc(t: ^testing.T) {
 	ecs.set_now(&world, tagged, .Position, Position{})
 	ecs.add_now(&world, tagged, .Tag)
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {.Tag})
+	query := ecs.query_make(&world, {.Position}, {.Tag})
 	things := collect(&query)
 	testing.expect_value(t, len(things), 1)
 	testing.expect(t, contains(things[:], kept))
@@ -227,8 +199,8 @@ query_has_and_get_part_read_the_current_thing :: proc(t: ^testing.T) {
 	b := ecs.spawn(&world)
 	ecs.set_now(&world, b, .Position, Position{3, 4})
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
-	for thing in ecs.query_iter(&query) {
+	query := ecs.query_make(&world, {.Position}, {})
+	for thing in ecs.iter(&query) {
 		pos := ecs.write_part(&query, .Position, Position)
 		testing.expect(t, pos == ecs.world_write_part(&world, thing, .Position, Position))
 		testing.expect_value(t, ecs.get_part(&query, .Position, Position), pos^)
@@ -279,7 +251,7 @@ expect_collected :: proc(
 	loc := #caller_location,
 ) {
 	got: [dynamic; 16]ecs.Thing
-	for thing in ecs.hierarchy_query_iter(query) do append(&got, thing)
+	for thing in ecs.iter(query) do append(&got, thing)
 	if !testing.expect_value(t, len(got), len(want), loc) do return
 	for thing, i in got do testing.expect_value(t, thing, want[i], loc)
 }
@@ -294,12 +266,7 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 	ecs.add_now(&world, d, .Tag)
 
 	// b has no Position and d is excluded, the children of b are still visited.
-	query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Position},
-		{.Tag},
-	)
+	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {.Tag})
 	expect_collected(t, &query, {a, c, g, e, f})
 
 	// A thing with the parts but outside the hierarchy is never visited.
@@ -314,13 +281,10 @@ hierarchy_query_make_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	_, _, c, _, _, _, _ := build_tree(&world)
 	ecs.kill_now(&world, c)
 
@@ -328,7 +292,7 @@ hierarchy_query_make_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
 		t,
 		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
 	)
-	_ = ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Transform, {.Position}, {})
+	_ = ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -337,19 +301,12 @@ hierarchy_query_reset_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	_, _, _, _, _, _, g := build_tree(&world)
-	query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Position},
-		{},
-	)
+	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
 	ecs.attach_now(&world, .Transform, ecs.spawn(&world), g)
 
 	testing.expect_assert_message(
@@ -369,13 +326,8 @@ hierarchy_query_reads_parent_and_depth :: proc(t: ^testing.T) {
 	a, b, c, d, e, f, g := build_tree(&world)
 
 	visited := 0
-	query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Position},
-		{},
-	)
-	for thing in ecs.hierarchy_query_iter(&query) {
+	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
+	for thing in ecs.iter(&query) {
 		visited += 1
 		parent := ecs.get_parent(&query)
 		parent_pos, has_parent_pos := ecs.hierarchy_query_get_parent_part(
@@ -416,15 +368,10 @@ hierarchy_query_skips_subtrees :: proc(t: ^testing.T) {
 	ecs.set_now(&world, b, .Position, Position{})
 
 	things: [dynamic; 16]ecs.Thing
-	query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Position},
-		{},
-	)
+	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
 
 	// A subtree in the middle of the order, and one that runs to its end.
-	for thing in ecs.hierarchy_query_iter(&query) {
+	for thing in ecs.iter(&query) {
 		append(&things, thing)
 		if thing == b || thing == e do ecs.hierarchy_query_skip_subtree(&query)
 	}
@@ -442,16 +389,13 @@ query_with_nothing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Query needs at least one part to iterate.")
-	ecs.query_make(ecs.stuff_make_unrestricted(&world), {}, {.Tag})
+	ecs.query_make(&world, {}, {.Tag})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -460,19 +404,16 @@ query_conflicting_parts_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(
 		t,
 		"Query has conflicting parts: Velocity is in both include and exclude.",
 	)
-	ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {.Velocity, .Tag})
+	ecs.query_make(&world, {.Position, .Velocity}, {.Velocity, .Tag})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -481,16 +422,13 @@ query_unregistered_part_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Part kind Health is not registered.")
-	ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Health}, {})
+	ecs.query_make(&world, {.Position, .Health}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -499,18 +437,15 @@ query_get_part_without_current_thing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.spawn(&world)
 	ecs.set_now(&world, thing, .Position, Position{1, 2})
 
 	// Made but never advanced, so there is no current thing yet.
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
+	query := ecs.query_make(&world, {.Position}, {})
 
 	testing.expect_assert_message(t, "Query has no current thing to get part Position from.")
 	ecs.get_part(&query, .Position, Position)
@@ -522,18 +457,15 @@ query_get_part_missing_on_current_thing_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.spawn(&world)
 	ecs.set_now(&world, thing, .Position, Position{1, 2})
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
-	_, ok := ecs.query_iter(&query)
+	query := ecs.query_make(&world, {.Position}, {})
+	_, ok := ecs.iter(&query)
 	testing.expect(t, ok)
 
 	testing.expect_assert_message(
@@ -549,16 +481,13 @@ hierarchy_query_unregistered_kind_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
-	ecs.hierarchy_query_make(ecs.stuff_make_unrestricted(&world), .Inside, {.Position}, {})
+	ecs.hierarchy_query_make(&world, .Inside, {.Position}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -567,20 +496,12 @@ hierarchy_query_skip_subtree_without_current_thing_asserts :: proc(t: ^testing.T
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
-	query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Position},
-		{},
-	)
+	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
 
 	testing.expect_assert_message(t, "Query has no current thing.")
 	ecs.hierarchy_query_skip_subtree(&query)

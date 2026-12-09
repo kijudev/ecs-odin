@@ -38,16 +38,8 @@ Hierarchy_Query :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 
 // >---------------------------------------------------------------------- Query
 
-/*
-Makes a query ready for the first `query_iter`. It walks the smallest part set of `include`.
-
-Asserts:
-- `include` is not empty.
-- no kind is in both `include` and `exclude`.
-- every kind of `include` is a registered part.
-- the system declared every kind of `include` and `exclude` in its reads or writes.
-*/
-query_make :: proc(stuff: Stuff($K), include: bit_set[K], exclude: bit_set[K]) -> Query(K) {
+/* See query_make. */
+stuff_query_make :: proc(stuff: Stuff($K), include: bit_set[K], exclude: bit_set[K]) -> Query(K) {
 	query := Query(K) {
 		base = base_make(stuff, include, exclude),
 	}
@@ -56,15 +48,13 @@ query_make :: proc(stuff: Stuff($K), include: bit_set[K], exclude: bit_set[K]) -
 	return query
 }
 
-/*
-Makes a query ready for the first `query_iter` that walks the part set of `kind` in its order, for
-example after `sort_parts_by_key`, instead of the smallest part set of `include`.
+/* See query_make. */
+world_query_make :: proc(world: ^World($K), include: bit_set[K], exclude: bit_set[K]) -> Query(K) {
+	return stuff_query_make(stuff_make_unrestricted(world), include, exclude)
+}
 
-Asserts:
-- `kind` is in `include`.
-- the asserts of query_make.
-*/
-query_make_ordered :: proc(
+/* See query_make_ordered. */
+stuff_query_make_ordered :: proc(
 	stuff: Stuff($K),
 	kind: K,
 	include: bit_set[K],
@@ -80,6 +70,16 @@ query_make_ordered :: proc(
 
 	query_reset(&query)
 	return query
+}
+
+/* See query_make_ordered. */
+world_query_make_ordered :: proc(
+	world: ^World($K),
+	kind: K,
+	include: bit_set[K],
+	exclude: bit_set[K],
+) -> Query(K) {
+	return stuff_query_make_ordered(stuff_make_unrestricted(world), kind, include, exclude)
 }
 
 /*
@@ -98,7 +98,7 @@ query_reset :: proc(query: ^Query($K)) {
 }
 
 /*
-Moves to the next matching thing, for `for thing in query_iter(&query)`.
+Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
 Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
@@ -158,20 +158,8 @@ query_write_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -
 
 // >------------------------------------------------------------ Hierarchy_Query
 
-/*
-Makes a query ready for the first `hierarchy_query_iter` that walks the order of the hierarchy of
-`kind`. The hierarchy has to be rebuilt since its last change. Things in the hierarchy without the
-parts are skipped, their children are still visited.
-
-Asserts:
-- `kind` is a registered hierarchy.
-- the hierarchy didn't change since its last rebuild.
-- `include` is not empty.
-- no kind is in both `include` and `exclude`.
-- every kind of `include` is a registered part.
-- the system declared `kind` and every kind of `include` and `exclude` in its reads or writes.
-*/
-hierarchy_query_make :: proc(
+/* See hierarchy_query_make. */
+stuff_hierarchy_query_make :: proc(
 	stuff: Stuff($K),
 	kind: K,
 	include: bit_set[K],
@@ -188,6 +176,16 @@ hierarchy_query_make :: proc(
 	}
 }
 
+/* See hierarchy_query_make. */
+world_hierarchy_query_make :: proc(
+	world: ^World($K),
+	kind: K,
+	include: bit_set[K],
+	exclude: bit_set[K],
+) -> Hierarchy_Query(K) {
+	return stuff_hierarchy_query_make(stuff_make_unrestricted(world), kind, include, exclude)
+}
+
 /*
 Starts the iteration over.
 
@@ -201,7 +199,7 @@ hierarchy_query_reset :: proc(query: ^Hierarchy_Query($K)) {
 }
 
 /*
-Moves to the next matching thing, for `for thing in hierarchy_query_iter(&query)`.
+Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
 Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
@@ -210,13 +208,12 @@ the iteration doesn't check it.
 */
 hierarchy_query_iter :: #force_inline proc(query: ^Hierarchy_Query($K)) -> (Thing, bool) {
 	order := query.set.order[:query.set.order_count]
-	things := &query.stuff.world.thing_pool
 
 	#no_bounds_check for query.pos < len(order) {
 		thing := order[query.pos]
 		query.pos += 1
 
-		if !thing_pool_is_alive(things, thing) || !base_matches(&query.base, thing) do continue
+		if !base_matches(&query.base, thing) do continue
 
 		query.thing = thing
 		return thing, true
@@ -320,7 +317,7 @@ hierarchy_query_get_depth :: proc(query: ^Hierarchy_Query($K)) -> Hierarchy_Dept
 }
 
 /*
-Skips the descendants of the current thing, so the next `hierarchy_query_iter` continues after its
+Skips the descendants of the current thing, so the next `iter` continues after its
 subtree. The current thing stays current until then.
 
 Asserts:
@@ -375,13 +372,13 @@ query_part :: #force_inline proc(query: ^Query($K), kind: K, $T: typeid) -> ^T #
 	part_pool_assert_type(&query.stuff.world.part_pool, kind, T)
 	fmt.assertf(query.thing != {}, "Query has no current thing to get part %v from.", kind)
 	fmt.assertf(
-		idx < set.parts_size && set.things[idx] == query.thing,
+		idx < set.parts_count && set.things[idx] == query.thing,
 		"Query does not have part %v for thing %v.",
 		kind,
 		query.thing,
 	)
 
-	return cast(^T)part_set_get_at_unchecked(set, idx)
+	return cast(^T)parts_get_unchecked(set, idx)
 }
 
 @(private = "file")

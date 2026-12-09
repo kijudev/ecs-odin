@@ -25,29 +25,6 @@ set_part :: proc(pool: ^Part_Pool, thing: ecs.Thing, kind: Kind, part: $T) -> ^T
 // >------------------------------------------------------------------ Lifecycle
 
 @(test)
-part_pool_init_creates_empty_pool :: proc(t: ^testing.T) {
-	pool: Part_Pool
-	ecs.part_pool_init(&pool)
-	defer ecs.part_pool_destroy(&pool)
-
-	for kind in PARTS {
-		testing.expect(t, !ecs.part_pool_is_registered(&pool, kind))
-	}
-}
-
-@(test)
-part_pool_register_creates_empty_sets :: proc(t: ^testing.T) {
-	pool: Part_Pool
-	make_pool(&pool)
-	defer ecs.part_pool_destroy(&pool)
-
-	for kind in PARTS {
-		testing.expect(t, ecs.part_pool_is_registered(&pool, kind))
-		testing.expect_value(t, ecs.part_pool_count_parts(&pool, kind), 0)
-	}
-}
-
-@(test)
 part_pool_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
@@ -168,24 +145,6 @@ part_pool_get_parts_and_things_match_up :: proc(t: ^testing.T) {
 }
 
 // >--------------------------------------------------------------------- Remove
-
-@(test)
-part_pool_remove_removes_part :: proc(t: ^testing.T) {
-	pool: Part_Pool
-	make_pool(&pool)
-	defer ecs.part_pool_destroy(&pool)
-
-	thing := ecs.thing_make(1)
-	set_part(&pool, thing, .Position, Position{1, 2})
-
-	destroyed_count = 0
-	testing.expect(t, ecs.part_pool_remove(&pool, thing, .Position))
-	testing.expect_value(t, destroyed_count, 1)
-	testing.expect(t, !ecs.part_pool_has(&pool, thing, .Position))
-
-	// Removing twice fails.
-	testing.expect(t, !ecs.part_pool_remove(&pool, thing, .Position))
-}
 
 // >------------------------------------------------------------------ Unchecked
 

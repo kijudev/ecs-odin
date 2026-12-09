@@ -9,21 +9,11 @@ import ecs "../ecs"
 
 @(private = "file")
 make_world :: proc(world: ^World, allocator := context.allocator) {
-	ecs.world_init(
-		world,
-		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
-			static_allocator = allocator,
-			dynamic_allocator = allocator,
-		},
-	)
-	ecs.register_part(world, .Position, Position)
-	ecs.register_part(world, .Velocity, Velocity)
-	ecs.register_part(world, .Tag, Tag)
-	ecs.register_sortable(world, .Position)
-	ecs.register_sortable(world, .Tag)
-	ecs.register_hierarchy(world, .Transform)
+	init_test_world(world, allocator)
+	ecs.world_register_part(world, .Position, Position)
+	ecs.world_register_part(world, .Velocity, Velocity)
+	ecs.world_register_part(world, .Tag, Tag)
+	ecs.world_register_hierarchy(world, .Transform)
 }
 
 // Spawns things with Position{x, 0} for each x, in that order.
@@ -62,7 +52,7 @@ sort_by_key_orders_parts_and_things_together :: proc(t: ^testing.T) {
 		testing.expect_value(t, part.x, f32(i))
 	}
 	want := [?]ecs.Thing{things[3], things[1], things[4], things[0], things[2]}
-	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+	expect_things(t, ecs.get_things(&world, .Position), want[:])
 
 	// Each thing still finds its own part, so the indices were rewritten.
 	xs := [?]f32{3, 1, 4, 0, 2}
@@ -79,7 +69,7 @@ sort_by_orders_with_less :: proc(t: ^testing.T) {
 	ecs.sort_parts_by(&world, .Position, Position, position_greater)
 
 	want := [?]ecs.Thing{things[2], things[0], things[4], things[1], things[3]}
-	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+	expect_things(t, ecs.get_things(&world, .Position), want[:])
 	for part, i in ecs.get_parts(&world, .Position, Position) {
 		testing.expect_value(t, part.x, f32(4 - i))
 	}
@@ -112,20 +102,20 @@ sort_survives_growth_between_sorts :: proc(t: ^testing.T) {
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	spawn_xs(&world, {2, 1})
+	first := spawn_xs(&world, {2, 1})
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
 	// The set grows past the spares made by the first sort.
-	spawn_xs(&world, {9, 5, 7, 0, 3, 8, 6, 4})
+	xs := [?]f32{9, 5, 7, 0, 3, 8, 6, 4}
+	second := spawn_xs(&world, xs[:])
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
-	want := [?]f32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
 	for part, i in ecs.get_parts(&world, .Position, Position) {
-		testing.expect_value(t, part.x, want[i])
+		testing.expect_value(t, part.x, f32(i))
 	}
-	for thing in ecs.get_things(&world, .Position) {
-		testing.expect(t, ecs.has(&world, thing, .Position))
-	}
+	expect_part(t, &world, first[0], .Position, Position{2, 0})
+	expect_part(t, &world, first[1], .Position, Position{1, 0})
+	for thing, i in second do expect_part(t, &world, thing, .Position, Position{xs[i], 0})
 }
 
 @(test)
@@ -140,10 +130,37 @@ sort_zero_sized_parts_keeps_things :: proc(t: ^testing.T) {
 	ecs.add_now(&world, b, .Tag)
 
 	ecs.sort_parts_by_key(&world, .Tag, Tag, proc(part: Tag) -> int {return 0})
+	ecs.sort_parts_by(&world, .Tag, Tag, proc(a, b: Tag) -> bool {return false})
 
-	testing.expect_value(t, ecs.count_parts(&world, .Tag), 2)
-	testing.expect(t, ecs.has(&world, a, .Tag))
-	testing.expect(t, ecs.has(&world, b, .Tag))
+	things := ecs.get_things(&world, .Tag)
+	testing.expect(t, ecs.is_sorted(&world, .Tag))
+	if testing.expect_value(t, len(things), 2) {
+		testing.expect(t, things[0] != things[1])
+		for thing in things do testing.expect(t, thing == a || thing == b)
+	}
+	testing.expect(t, ecs.remove_now(&world, a, .Tag))
+	expect_things(t, ecs.get_things(&world, .Tag), {b})
+}
+
+@(test)
+sort_empty_and_single_part_kinds :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	// Velocity has no parts, Position has one.
+	ecs.sort_parts_by_key(&world, .Velocity, Velocity, proc(part: Velocity) -> f32 {return part.x})
+	ecs.sort_parts_by(&world, .Velocity, Velocity, proc(a, b: Velocity) -> bool {return a.x < b.x})
+	ecs.sort_parts_by_depth(&world, .Velocity, .Transform)
+	testing.expect_value(t, ecs.count_parts(&world, .Velocity), 0)
+	testing.expect(t, ecs.is_sorted(&world, .Velocity))
+
+	things := spawn_xs(&world, {5})
+	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
+	ecs.sort_parts_by(&world, .Position, Position, position_greater)
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+	expect_things(t, ecs.get_things(&world, .Position), things[:])
+	expect_part(t, &world, things[0], .Position, Position{5, 0})
 }
 
 @(test)
@@ -222,10 +239,39 @@ sort_by_depth_orders_by_depth_then_idx :: proc(t: ^testing.T) {
 
 	// Depth 0: b, e, g. Depth 1: c, d, f. Depth 2: a.
 	want := [?]ecs.Thing{b, e, g, c, d, f, a}
-	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+	expect_things(t, ecs.get_things(&world, .Position), want[:])
 	for thing, i in ([?]ecs.Thing{d, g, a, f, b, e, c}) {
 		expect_part(t, &world, thing, .Position, Position{f32(i), 0})
 	}
+}
+
+@(test)
+sort_by_depth_spans_several_radix_digits :: proc(t: ^testing.T) {
+	world: World
+	ecs.world_init(&world, {capacity = 1024})
+	defer ecs.world_destroy(&world)
+	ecs.world_register_part(&world, .Position, Position)
+	ecs.world_register_hierarchy(&world, .Transform)
+
+	// A chain 300 deep, then 300 things outside the hierarchy, so both the depths and the idx
+	// tiebreak need more than one 8-bit digit.
+	CHAIN :: 300
+	things: [2 * CHAIN]ecs.Thing
+	for &thing in things do thing = ecs.spawn(&world)
+	for i in 0 ..< CHAIN - 1 do ecs.attach_now(&world, .Transform, things[i], things[i + 1])
+	ecs.world_rebuild_hierarchy(&world, .Transform)
+
+	// Added in reverse, so the set starts out in the opposite order.
+	#reverse for thing, i in things do ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+	ecs.sort_parts_by_depth(&world, .Position, .Transform)
+
+	// Depth 0: the chain's root, then everything outside it by idx. Then the chain, root down.
+	want: [2 * CHAIN]ecs.Thing
+	want[0] = things[CHAIN - 1]
+	copy(want[1:], things[CHAIN:])
+	for i in 0 ..< CHAIN - 1 do want[CHAIN + 1 + i] = things[CHAIN - 2 - i]
+	expect_things(t, ecs.get_things(&world, .Position), want[:])
+	for thing, i in things do expect_part(t, &world, thing, .Position, Position{f32(i), 0})
 }
 
 @(test)
@@ -241,7 +287,7 @@ sort_by_depth_without_hierarchy_orders_by_idx :: proc(t: ^testing.T) {
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
 	want := [?]ecs.Thing{a, b, c}
-	testing.expect(t, slice_equal(ecs.get_things(&world, .Position), want[:]))
+	expect_things(t, ecs.get_things(&world, .Position), want[:])
 }
 
 // >----------------------------------------------------------------- Radix sort
@@ -319,17 +365,12 @@ query_make_ordered_walks_the_sorted_set :: proc(t: ^testing.T) {
 	ecs.add_now(&world, things[3], .Velocity)
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
-	query := ecs.query_make_ordered(
-		ecs.stuff_make_unrestricted(&world),
-		.Position,
-		{.Position, .Velocity},
-		{},
-	)
+	query := ecs.query_make_ordered(&world, .Position, {.Position, .Velocity}, {})
 	want := [?]f32{0, 3, 4}
 
 	for pass in 0 ..< 2 {
 		count := 0
-		for _ in ecs.query_iter(&query) {
+		for _ in ecs.iter(&query) {
 			testing.expect_value(t, ecs.get_part(&query, .Position, Position).x, want[count])
 			count += 1
 		}
@@ -343,32 +384,11 @@ query_make_ordered_walks_the_sorted_set :: proc(t: ^testing.T) {
 // >-------------------------------------------------------------------- Asserts
 
 @(test)
-sort_unsortable_kind_asserts :: proc(t: ^testing.T) {
-	// Nothing to check when asserts are compiled out.
-	when ODIN_DISABLE_ASSERT do return
-
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-
-	world: World
-	make_world(&world, mem.arena_allocator(&arena))
-
-	testing.expect_assert_message(t, "Sort kind Velocity is not registered.")
-	ecs.sort_parts_by_key(&world, .Velocity, Velocity, proc(part: Velocity) -> f32 {return part.x})
-	testing.fail_now(t, "The call did not assert.")
-}
-
-@(test)
 sort_packed_without_keys_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-	allocator := mem.arena_allocator(&arena)
+	allocator := assert_allocator()
 
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY, allocator)
@@ -377,16 +397,10 @@ sort_packed_without_keys_asserts :: proc(t: ^testing.T) {
 	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
 	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
 
-	pool: ecs.Sort_Pool(Kind)
-	ecs.sort_pool_init(&pool, allocator)
-	ecs.sort_pool_register(&pool, .Position)
-	_ = ecs.sort_pool_get_keys(&pool, .Position, 1)
+	_ = ecs.part_set_get_sort_keys(&set, 1)
 
-	testing.expect_assert_message(
-		t,
-		"Sort kind Position has no keys for its 2 parts, get them first.",
-	)
-	ecs.sort_pool_sort_packed(&pool, .Position, &set, 64)
+	testing.expect_assert_message(t, "Part set has no sort keys for its 2 parts, get them first.")
+	ecs.part_set_sort_packed(&set, 64)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -400,12 +414,10 @@ sort_without_writes_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	ecs.world_schedule(&world, sort_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
@@ -418,12 +430,10 @@ sort_by_depth_with_changed_hierarchy_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	a, b, _, _, _, _, _ := spawn7(&world)
 	ecs.add_now(&world, a, .Position)
 	ecs.attach_now(&world, .Transform, a, b)
@@ -446,12 +456,10 @@ sort_by_depth_without_hierarchy_read_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	ecs.world_schedule(&world, sort_by_depth_undeclared_system, "sys", {}, {.Position})
 
 	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
@@ -464,15 +472,13 @@ query_make_ordered_kind_outside_include_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Ordered query kind Velocity has to be in include.")
-	_ = ecs.query_make_ordered(ecs.stuff_make_unrestricted(&world), .Velocity, {.Position}, {})
+	_ = ecs.query_make_ordered(&world, .Velocity, {.Position}, {})
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -483,11 +489,4 @@ spawn7 :: proc(world: ^World) -> (a, b, c, d, e, f, g: ecs.Thing) {
 	return ecs.spawn(
 		world,
 	), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world)
-}
-
-@(private = "file")
-slice_equal :: proc(a, b: []ecs.Thing) -> bool {
-	if len(a) != len(b) do return false
-	for x, i in a do if x != b[i] do return false
-	return true
 }

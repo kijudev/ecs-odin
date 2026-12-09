@@ -38,14 +38,14 @@ things: []Thing
 
 make_world :: proc(w: ^World, n: int, hierarchy := false) {
 	ecs.world_init(w, {capacity = max(n + 1, ecs.THING_POOL_MIN_CAPACITY)})
-	ecs.register_part(w, .A, Part)
-	ecs.register_part(w, .B, Part)
-	ecs.register_part(w, .C, Part)
-	ecs.register_part(w, .D, Part)
-	ecs.register_part(w, .Tag, Tag)
-	ecs.register_part(w, .Local, Vec2)
-	ecs.register_part(w, .Global, Vec2)
-	if hierarchy do ecs.register_hierarchy(w, .Transform)
+	ecs.world_register_part(w, .A, Part)
+	ecs.world_register_part(w, .B, Part)
+	ecs.world_register_part(w, .C, Part)
+	ecs.world_register_part(w, .D, Part)
+	ecs.world_register_part(w, .Tag, Tag)
+	ecs.world_register_part(w, .Local, Vec2)
+	ecs.world_register_part(w, .Global, Vec2)
+	if hierarchy do ecs.world_register_hierarchy(w, .Transform)
 }
 
 spawn :: proc(w: ^World, n: int, $parts: bit_set[Kind]) {

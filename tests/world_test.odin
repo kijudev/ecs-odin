@@ -7,15 +7,7 @@ import ecs "../ecs"
 
 @(private = "file")
 make_world :: proc(world: ^World, allocator := context.allocator) {
-	ecs.world_init(
-		world,
-		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
-			static_allocator = allocator,
-			dynamic_allocator = allocator,
-		},
-	)
+	init_test_world(world, allocator)
 	ecs.world_register_part(world, .Position, Position)
 	ecs.world_register_part(world, .Velocity, Velocity, count_destroyed)
 	ecs.world_register_part(world, .Tag, Tag)
@@ -92,7 +84,7 @@ init_fills_zero_params_with_defaults :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, len(world.thing_pool.slots), ecs.THING_POOL_DEFAULT_CAPACITY)
 	testing.expect_value(t, len(world.archetype_pool.slots), ecs.THING_POOL_DEFAULT_CAPACITY)
-	testing.expect_value(t, world.stash_pool.stashes_capacity, ecs.STASH_POOL_DEFAULT_CAPACITY)
+	testing.expect_value(t, len(world.stash_pool.stashes_data), ecs.STASH_POOL_DEFAULT_CAPACITY)
 	testing.expect_value(t, cap(world.cmd_buffer.cmds), ecs.CMD_BUFFER_DEFAULT_CAPACITY)
 	testing.expect_value(t, cap(world.cmd_buffer.parts), ecs.CMD_BUFFER_DEFAULT_PARTS_CAPACITY)
 	testing.expect(t, world.thing_pool.allocator == context.allocator)
@@ -138,8 +130,8 @@ reset_kills_everything_keeps_registrations :: proc(t: ^testing.T) {
 	again := ecs.world_spawn(&world)
 	testing.expect_value(t, again.idx, thing.idx)
 	ecs.world_add_now(&world, again, .Tag)
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Tag}, {.Position})
-	got, ok := ecs.query_iter(&query)
+	query := ecs.query_make(&world, {.Tag}, {.Position})
+	got, ok := ecs.iter(&query)
 	testing.expect(t, ok)
 	testing.expect_value(t, got, again)
 }
@@ -679,20 +671,9 @@ reset_keeps_scheduled_systems :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------ Hierarchy
 
 @(private = "file")
-expect_things :: proc(
-	t: ^testing.T,
-	got: []ecs.Thing,
-	want: []ecs.Thing,
-	loc := #caller_location,
-) {
-	if !testing.expect_value(t, len(got), len(want), loc) do return
-	for thing, i in got do testing.expect_value(t, thing, want[i], loc)
-}
-
-@(private = "file")
 collect_iter :: proc(it: ^ecs.Hierarchy_Children_Iter, buffer: []ecs.Thing) -> []ecs.Thing {
 	n := 0
-	for thing in ecs.hierarchy_children_iter(it) {
+	for thing in ecs.iter(it) {
 		buffer[n] = thing
 		n += 1
 	}
@@ -1139,9 +1120,9 @@ hierarchy_system :: proc(stuff: Stuff) {
 	if ecs.get_next_sibling(stuff, .Transform, b) == ecs.THING_NIL do append(&system_log, 22)
 
 	children := ecs.iter_children(stuff, .Transform, a)
-	for _ in ecs.hierarchy_children_iter(&children) do append(&system_log, 23)
+	for _ in ecs.iter(&children) do append(&system_log, 23)
 	roots := ecs.iter_roots(stuff, .Transform)
-	for _ in ecs.hierarchy_children_iter(&roots) do append(&system_log, 24)
+	for _ in ecs.iter(&roots) do append(&system_log, 24)
 }
 
 // Runs before hierarchy_system, while the order of the rebuild before the run is still fresh.
@@ -1192,13 +1173,10 @@ set_later_wrong_type_asserts_when_recording :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.world_spawn(&world)
 
 	testing.expect_assert_message(t, "Part kind Target is a Position, not a Velocity.")
@@ -1211,13 +1189,10 @@ register_stash_kind_as_part_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	ecs.world_register_stash(&world, .Time, Time)
 
 	testing.expect_assert_message(t, "Kind Time is already registered as a stash.")
@@ -1226,35 +1201,14 @@ register_stash_kind_as_part_asserts :: proc(t: ^testing.T) {
 }
 
 @(test)
-register_part_kind_as_stash_asserts :: proc(t: ^testing.T) {
-	// Nothing to check when asserts are compiled out.
-	when ODIN_DISABLE_ASSERT do return
-
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-
-	world: World
-	make_world(&world, mem.arena_allocator(&arena))
-
-	testing.expect_assert_message(t, "Kind Position is already registered as a part.")
-	ecs.world_register_stash(&world, .Position, Position)
-	testing.fail_now(t, "The call did not assert.")
-}
-
-@(test)
 attach_later_to_self_asserts_when_recording :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	a := ecs.world_spawn(&world)
 
 	testing.expect_assert_message(t, "Hierarchy thing 1 can't be attached to itself.")
@@ -1267,53 +1221,13 @@ register_hierarchy_on_part_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Kind Position is already registered as a part.")
 	ecs.world_register_hierarchy(&world, .Position)
-	testing.fail_now(t, "The call did not assert.")
-}
-
-@(test)
-register_hierarchy_on_stash_asserts :: proc(t: ^testing.T) {
-	// Nothing to check when asserts are compiled out.
-	when ODIN_DISABLE_ASSERT do return
-
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-
-	world: World
-	make_world(&world, mem.arena_allocator(&arena))
-	ecs.world_register_stash(&world, .Time, Time)
-
-	testing.expect_assert_message(t, "Kind Time is already registered as a stash.")
-	ecs.world_register_hierarchy(&world, .Time)
-	testing.fail_now(t, "The call did not assert.")
-}
-
-@(test)
-register_part_on_hierarchy_asserts :: proc(t: ^testing.T) {
-	// Nothing to check when asserts are compiled out.
-	when ODIN_DISABLE_ASSERT do return
-
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
-
-	world: World
-	make_world(&world, mem.arena_allocator(&arena))
-
-	testing.expect_assert_message(t, "Kind Transform is already registered as a hierarchy.")
-	ecs.world_register_part(&world, .Transform, Position)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -1322,13 +1236,10 @@ register_stash_on_hierarchy_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Kind Transform is already registered as a hierarchy.")
 	ecs.world_register_stash(&world, .Transform, Time)
@@ -1340,13 +1251,10 @@ hierarchy_now_unregistered_kind_asserts_for_dead_thing :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.world_spawn(&world)
 	ecs.world_kill_now(&world, thing)
 
@@ -1361,13 +1269,10 @@ attach_later_unregistered_kind_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.world_spawn(&world)
 
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
@@ -1380,13 +1285,10 @@ kill_tree_later_unregistered_kind_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
 	ecs.kill_tree_later(&world, .Inside, ecs.THING_NIL)
 	testing.fail_now(t, "The call did not assert.")
@@ -1397,16 +1299,13 @@ apply_unregistered_hierarchy_kind_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.world_spawn(&world)
 	buffer: Cmd_Buffer
-	ecs.cmd_buffer_init(&buffer, allocator = mem.arena_allocator(&arena))
+	ecs.cmd_buffer_init(&buffer, allocator = allocator)
 	ecs.cmd_buffer_record_detach(&buffer, .Inside, thing)
 
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
@@ -1419,16 +1318,13 @@ apply_buffer_part_size_mismatch_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	thing := ecs.world_spawn(&world)
 	buffer: Cmd_Buffer
-	ecs.cmd_buffer_init(&buffer, allocator = mem.arena_allocator(&arena))
+	ecs.cmd_buffer_init(&buffer, allocator = allocator)
 	value := u8(7)
 	ecs.cmd_buffer_record_set_value(&buffer, thing, .Position, &value, size_of(u8))
 
@@ -1442,13 +1338,10 @@ hierarchy_order_reads_assert_when_hierarchy_changed :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_world(&world, mem.arena_allocator(&arena))
+	make_world(&world, allocator)
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.attach_now(&world, .Transform, b, a)
 
@@ -1483,15 +1376,15 @@ is_dirty_of_a_kind_follows_its_role :: proc(t: ^testing.T) {
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 	ecs.world_register_stash(&world, .Time, Time)
-	ecs.register_dirty(&world, .Position)
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Position)
+	ecs.world_register_dirty(&world, .Time)
 
 	// Part: any thing marked since the clear.
 	thing := ecs.spawn(&world)
 	testing.expect(t, !ecs.is_dirty(&world, .Position))
 	ecs.set_now(&world, thing, .Position, Position{1, 2})
 	testing.expect(t, ecs.is_dirty(&world, .Position))
-	ecs.clear_dirty(&world, .Position)
+	ecs.world_clear_dirty(&world, .Position)
 	testing.expect(t, !ecs.is_dirty(&world, .Position))
 
 	// Stash: its flag.

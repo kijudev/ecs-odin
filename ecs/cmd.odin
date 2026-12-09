@@ -68,9 +68,8 @@ Records changes to apply to the world later, in order. Values to set are copied 
 the commands refer to them by offset, so parts of any type share one buffer.
 */
 Cmd_Buffer :: struct($K: typeid) where intrinsics.type_is_enum(K) {
-	cmds:      [dynamic]Cmd(K),
-	parts:     [dynamic]byte,
-	allocator: mem.Allocator,
+	cmds:  [dynamic]Cmd(K),
+	parts: [dynamic]byte,
 }
 
 // >----------------------------------------------------------------- Cmd_Buffer
@@ -103,9 +102,8 @@ cmd_buffer_init :: proc(
 	if parts_err != nil do panic("Failed to allocate memory for command buffer.")
 
 	buffer^ = Cmd_Buffer(K) {
-		cmds      = cmds,
-		parts     = parts,
-		allocator = allocator,
+		cmds  = cmds,
+		parts = parts,
 	}
 }
 

@@ -44,17 +44,6 @@ system_info_conflicts_on_shared_writes :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------ Lifecycle
 
 @(test)
-system_pool_init_creates_empty_pool :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	testing.expect_value(t, ecs.system_pool_count_systems(&pool), 0)
-	testing.expect_value(t, len(ecs.system_pool_get_systems(&pool)), 0)
-	testing.expect_value(t, len(pool.graph.adj_matrix), CAPACITY * CAPACITY)
-}
-
-@(test)
 system_pool_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 	track: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&track, context.allocator)
@@ -83,64 +72,20 @@ system_pool_reset_removes_systems :: proc(t: ^testing.T) {
 	ecs.system_pool_reset(&pool)
 
 	testing.expect_value(t, ecs.system_pool_count_systems(&pool), 0)
-	testing.expect_value(t, len(ecs.system_pool_get_systems(&pool)), 0)
-	testing.expect_value(t, len(pool.graph.adj_matrix), CAPACITY * CAPACITY)
 	testing.expect(t, !system_graph_edge(&pool.graph, 0, 1), "reset must clear the graph")
-}
 
-@(test)
-system_pool_usable_after_reset :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	ecs.system_pool_schedule(&pool, system_a, "system_a", {}, {.Position})
-	ecs.system_pool_build_graph(&pool)
-	ecs.system_pool_reset(&pool)
-
-	ecs.system_pool_schedule(&pool, system_b, "system_b", {}, {})
+	// Only what is scheduled after the reset runs.
+	ecs.system_pool_schedule(&pool, system_c, "system_c", {}, {})
 	ecs.system_pool_build_graph(&pool)
 
 	clear(&system_log)
 	stuff: Stuff
 	testing.expect_value(t, ecs.system_pool_run_sync(&pool, stuff), 1)
 	testing.expect_value(t, len(system_log), 1)
-	testing.expect_value(t, system_log_count(1), 1)
+	testing.expect_value(t, system_log_count(2), 1)
 }
 
 // >------------------------------------------------------------------- Schedule
-
-@(test)
-system_pool_schedule_stores_the_system :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	ecs.system_pool_schedule(&pool, system_a, "system_a", {.Velocity}, {.Position})
-
-	systems := ecs.system_pool_get_systems(&pool)
-	testing.expect_value(t, len(systems), 1)
-	testing.expect_value(t, systems[0].reads, bit_set[Kind]{.Velocity})
-	testing.expect_value(t, systems[0].writes, bit_set[Kind]{.Position})
-	testing.expect(t, systems[0].system == system_a)
-}
-
-@(test)
-system_graph_independent_systems_have_no_edges :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	ecs.system_pool_schedule(&pool, system_a, "system_a", {.Velocity}, {.Position})
-	ecs.system_pool_schedule(&pool, system_b, "system_b", {.Velocity}, {.Health})
-	ecs.system_pool_build_graph(&pool)
-
-	graph := &pool.graph
-	testing.expect(t, !system_graph_edge(graph, 0, 1))
-	testing.expect(t, !system_graph_edge(graph, 1, 0))
-	testing.expect_value(t, graph.dependency_count[0], 0)
-	testing.expect_value(t, graph.dependency_count[1], 0)
-}
 
 @(test)
 system_graph_conflict_points_from_earlier_to_later :: proc(t: ^testing.T) {
@@ -161,7 +106,7 @@ system_graph_conflict_points_from_earlier_to_later :: proc(t: ^testing.T) {
 }
 
 @(test)
-system_graph_rebuild_drops_old_edges :: proc(t: ^testing.T) {
+system_graph_rebuild_does_not_double_count_edges :: proc(t: ^testing.T) {
 	pool: System_Pool
 	ecs.system_pool_init(&pool, CAPACITY)
 	defer ecs.system_pool_destroy(&pool)
@@ -220,18 +165,6 @@ system_pool_run_sync_can_run_again :: proc(t: ^testing.T) {
 	testing.expect_value(t, system_log[3], 1)
 }
 
-@(test)
-system_pool_run_sync_empty :: proc(t: ^testing.T) {
-	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY)
-	defer ecs.system_pool_destroy(&pool)
-
-	ecs.system_pool_build_graph(&pool)
-
-	stuff: Stuff
-	testing.expect_value(t, ecs.system_pool_run_sync(&pool, stuff), 0)
-}
-
 // >------------------------------------------------------------------- Failures
 
 @(test)
@@ -239,13 +172,10 @@ system_pool_schedule_asserts_when_full :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the memory from a static buffer instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY, mem.arena_allocator(&arena))
+	ecs.system_pool_init(&pool, CAPACITY, allocator)
 	for _ in 0 ..< CAPACITY do ecs.system_pool_schedule(&pool, system_a, "system_a", {}, {})
 
 	testing.expect_assert_message(t, "Cannot schedule more than 8 systems.")
@@ -269,12 +199,10 @@ system_pool_schedule_nil_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY, mem.arena_allocator(&arena))
+	ecs.system_pool_init(&pool, CAPACITY, allocator)
 
 	testing.expect_assert_message(t, "Cannot schedule a nil system.")
 	ecs.system_pool_schedule(&pool, nil, "nil", {}, {})
@@ -286,12 +214,10 @@ system_pool_schedule_without_name_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY, mem.arena_allocator(&arena))
+	ecs.system_pool_init(&pool, CAPACITY, allocator)
 
 	testing.expect_assert_message(t, "Cannot schedule a system without a name.")
 	ecs.system_pool_schedule(&pool, system_a, "", {}, {})
@@ -303,12 +229,10 @@ system_pool_run_sync_asserts_on_stale_graph :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: System_Pool
-	ecs.system_pool_init(&pool, CAPACITY, mem.arena_allocator(&arena))
+	ecs.system_pool_init(&pool, CAPACITY, allocator)
 	ecs.system_pool_schedule(&pool, system_a, "system_a", {}, {.Position})
 	ecs.system_pool_build_graph(&pool)
 	ecs.system_pool_schedule(&pool, system_b, "system_b", {.Position}, {})

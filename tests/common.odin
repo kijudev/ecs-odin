@@ -1,5 +1,6 @@
 package ecs_tests
 
+import "core:mem"
 import "core:testing"
 
 import ecs "../ecs"
@@ -117,4 +118,39 @@ expect_part :: proc(
 	part, ok := ecs.world_get_part(world, thing, kind, T)
 	testing.expect(t, ok, "The thing doesn't have the part.", loc = loc)
 	testing.expect_value(t, part, want, loc = loc)
+}
+
+expect_things :: proc(
+	t: ^testing.T,
+	got: []ecs.Thing,
+	want: []ecs.Thing,
+	loc := #caller_location,
+) {
+	if !testing.expect_value(t, len(got), len(want), loc) do return
+	for thing, i in got do testing.expect_value(t, thing, want[i], loc)
+}
+
+/* Inits a small world with no kinds registered. */
+init_test_world :: proc(world: ^World, allocator := context.allocator) {
+	ecs.world_init(
+		world,
+		{
+			capacity = ecs.THING_POOL_MIN_CAPACITY,
+			stash_capacity = 64,
+			static_allocator = allocator,
+			dynamic_allocator = allocator,
+		},
+	)
+}
+
+@(thread_local)
+assert_backing: [512 * mem.Kilobyte]byte
+
+@(thread_local)
+assert_arena: mem.Arena
+
+/* An allocator for tests that end in an assert, which skips any cleanup. */
+assert_allocator :: proc() -> mem.Allocator {
+	mem.arena_init(&assert_arena, assert_backing[:])
+	return mem.arena_allocator(&assert_arena)
 }

@@ -24,7 +24,6 @@ World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	dirty_pool:     Dirty_Pool(K),
 	cmd_buffer:     Cmd_Buffer(K),
 	part_pool:      Part_Pool(K),
-	sort_pool:      Sort_Pool(K),
 	stash_pool:     Stash_Pool(K),
 	system_pool:    System_Pool(K),
 }
@@ -35,8 +34,8 @@ How to size and allocate a world. A zero field takes its default: the matching
 
 `static_allocator` gets everything sized here: the thing, archetype, stash and system pools, the
 set of every registered hierarchy and the bits of every dirty-tracked kind. It allocates only during setup, in `world_init` and the
-`register_*` procs, and frees only in `world_destroy`, so an arena fits.
-`dynamic_allocator` gets everything that grows with use: the part sets and their sort buffers, the
+`world_register_*` procs, and frees only in `world_destroy`, so an arena fits.
+`dynamic_allocator` gets everything that grows with use: the part sets and their sort scratch, the
 dirty lists and the command buffer. It
 allocates, resizes and frees during play.
 */
@@ -90,7 +89,6 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	system_pool_init(&world.system_pool, params.system_capacity, params.static_allocator)
 
 	part_pool_init(&world.part_pool, params.dynamic_allocator)
-	sort_pool_init(&world.sort_pool, params.dynamic_allocator)
 	cmd_buffer_init(
 		&world.cmd_buffer,
 		params.cmd_capacity,
@@ -109,7 +107,6 @@ world_destroy :: proc(world: ^World($K)) {
 	dirty_pool_destroy(&world.dirty_pool)
 	cmd_buffer_destroy(&world.cmd_buffer)
 	part_pool_destroy(&world.part_pool)
-	sort_pool_destroy(&world.sort_pool)
 	stash_pool_destroy(&world.stash_pool)
 	system_pool_destroy(&world.system_pool)
 
@@ -131,49 +128,31 @@ world_reset :: proc(world: ^World($K)) {
 	stash_pool_reset(&world.stash_pool)
 }
 
-/* See register_part. */
+/*
+Registers `kind` as a part of type `T`. `destroy` runs on a part whenever the world drops it:
+on remove, overwrite, kill, reset and destroy.
+
+Asserts:
+- `kind` is not registered yet, as a part, a stash or a hierarchy.
+*/
 world_register_part :: proc(
 	world: ^World($K),
 	kind: K,
 	$T: typeid,
 	destroy: proc(part: rawptr) = nil,
 ) {
-	fmt.assertf(
-		!stash_pool_is_registered(&world.stash_pool, kind),
-		"Kind %v is already registered as a stash.",
-		kind,
-	)
-	fmt.assertf(
-		!hierarchy_pool_is_registered(&world.hierarchy_pool, kind),
-		"Kind %v is already registered as a hierarchy.",
-		kind,
-	)
+	assert_kind_free(world, kind)
 	part_pool_register(&world.part_pool, kind, T, destroy)
 }
 
-/* See is_part_registered. */
+/* Checks whether `kind` is registered as a part. */
 world_is_part_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return part_pool_is_registered(&world.part_pool, kind)
 }
 
-/* See register_sortable. */
-world_register_sortable :: proc(world: ^World($K), kind: K) {
-	fmt.assertf(
-		part_pool_is_registered(&world.part_pool, kind),
-		"Kind %v has to be registered as a part to sort it.",
-		kind,
-	)
-	sort_pool_register(&world.sort_pool, kind)
-}
-
-/* See is_sortable_registered. */
-world_is_sortable_registered :: proc(world: ^World($K), kind: K) -> bool {
-	return sort_pool_is_registered(&world.sort_pool, kind)
-}
-
 /* See is_sorted. */
 world_is_sorted :: proc(world: ^World($K), kind: K) -> bool {
-	sort_pool_assert_registered(&world.sort_pool, kind)
+	part_pool_assert_registered(&world.part_pool, kind)
 	return world.part_pool.sets[kind].is_sorted
 }
 
@@ -328,7 +307,7 @@ world_sort_parts_by_key :: proc(
 	key: proc(part: T) -> $Key,
 ) where intrinsics.type_is_ordered(Key) {
 	part_pool_assert_type(&world.part_pool, kind, T)
-	sort_pool_sort_by_key(&world.sort_pool, kind, &world.part_pool.sets[kind], T, key)
+	part_set_sort_by_key(&world.part_pool.sets[kind], T, key)
 }
 
 /* See sort_parts_by_depth. */
@@ -339,7 +318,7 @@ world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
 
 	set := &world.part_pool.sets[kind]
 	things := part_set_get_things(set)
-	keys := sort_pool_get_keys(&world.sort_pool, kind, len(things))
+	keys := part_set_get_sort_keys(set, len(things))
 
 	// Depth, then thing idx, then the slot it came from.
 	max_depth: Hierarchy_Depth
@@ -352,18 +331,30 @@ world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
 	}
 
 	depth_bits := uint(8 * size_of(max_depth)) - uint(intrinsics.count_leading_zeros(max_depth))
-	sort_pool_sort_packed(&world.sort_pool, kind, set, DEPTH_KEY_DEPTH_SHIFT + depth_bits)
+	part_set_sort_packed(set, DEPTH_KEY_DEPTH_SHIFT + depth_bits)
 }
 
 /* See sort_parts_by. */
 world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a, b: T) -> bool) {
 	part_pool_assert_type(&world.part_pool, kind, T)
-	sort_pool_sort_by(&world.sort_pool, kind, &world.part_pool.sets[kind], T, less)
+	part_set_sort_by(&world.part_pool.sets[kind], T, less)
 }
 
 // >---------------------------------------------------------------- World Dirty
 
-/* See register_dirty. */
+/*
+Starts tracking whether `kind` was written since the last `world_clear_dirty`.
+
+For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
+that grows to the most things marked between clears. Writes mark a thing: `set_now`, `add_now`,
+`write_part` and the applied `set_later`/`add_later`. `write_parts` marks the whole kind.
+
+For a stash, it is one flag, set by `write_stash`. Costs nothing.
+
+Asserts:
+- `kind` is a registered part or stash.
+- `kind` is not tracked yet.
+*/
 world_register_dirty :: proc(world: ^World($K), kind: K) {
 	if stash_pool_is_registered(&world.stash_pool, kind) {
 		dirty_pool_register_stash(&world.dirty_pool, kind)
@@ -378,7 +369,7 @@ world_register_dirty :: proc(world: ^World($K), kind: K) {
 	dirty_pool_register(&world.dirty_pool, kind)
 }
 
-/* See is_dirty_registered. */
+/* Checks whether `kind` is tracked as dirty. */
 world_is_dirty_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return dirty_pool_is_registered(&world.dirty_pool, kind)
 }
@@ -424,7 +415,14 @@ world_iter_dirty :: proc(world: ^World($K), kind: K) -> Dirty_Iter {
 	return dirty_iter_make(set, &world.part_pool.sets[kind])
 }
 
-/* See clear_dirty. */
+/*
+Unmarks every thing of `kind`, or the stash. Call it right after the last system that reads the marks: marks
+made between that system and the clear are lost. There is one set of marks per kind, so two
+readers at different rates can't both rely on it.
+
+Asserts:
+- `kind` is tracked, see `world_register_dirty`.
+*/
 world_clear_dirty :: proc(world: ^World($K), kind: K) {
 	pool := &world.dirty_pool
 	if kind in pool.stash_registered {
@@ -435,34 +433,34 @@ world_clear_dirty :: proc(world: ^World($K), kind: K) {
 	dirty_set_clear(dirty_pool_get_set(pool, kind))
 }
 
-/* See clear_dirties. */
+/* Unmarks every tracked part and stash, see `world_clear_dirty`. */
 world_clear_dirties :: proc(world: ^World($K)) {
 	dirty_pool_reset(&world.dirty_pool)
 }
 
 // >-------------------------------------------------------------- World Stashes
 
-/* See register_stash. */
+/*
+Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
+and destroy.
+
+Asserts:
+- `kind` is not registered yet, as a part, a stash or a hierarchy.
+
+Panics:
+- the stash doesn't fit in the remaining stash capacity.
+*/
 world_register_stash :: proc(
 	world: ^World($K),
 	kind: K,
 	$T: typeid,
 	destroy: proc(stash: rawptr) = nil,
 ) {
-	fmt.assertf(
-		!part_pool_is_registered(&world.part_pool, kind),
-		"Kind %v is already registered as a part.",
-		kind,
-	)
-	fmt.assertf(
-		!hierarchy_pool_is_registered(&world.hierarchy_pool, kind),
-		"Kind %v is already registered as a hierarchy.",
-		kind,
-	)
+	assert_kind_free(world, kind)
 	stash_pool_register(&world.stash_pool, kind, T, destroy)
 }
 
-/* See is_stash_registered. */
+/* Checks whether `kind` is registered as a stash. */
 world_is_stash_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return stash_pool_is_registered(&world.stash_pool, kind)
 }
@@ -486,22 +484,20 @@ world_write_stash_unmarked :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T
 
 // >------------------------------------------------------------ World Hierarchy
 
-/* See register_hierarchy. */
+/*
+Registers `kind` as a hierarchy: one tree structure over things, with room for every thing the
+world can hold. Several kinds make several independent hierarchies. Put the kind in a system's
+`reads` or `writes` like a part kind to order systems that touch it.
+
+Asserts:
+- `kind` is not registered yet, as a part, a stash or a hierarchy.
+*/
 world_register_hierarchy :: proc(world: ^World($K), kind: K) {
-	fmt.assertf(
-		!part_pool_is_registered(&world.part_pool, kind),
-		"Kind %v is already registered as a part.",
-		kind,
-	)
-	fmt.assertf(
-		!stash_pool_is_registered(&world.stash_pool, kind),
-		"Kind %v is already registered as a stash.",
-		kind,
-	)
+	assert_kind_free(world, kind)
 	hierarchy_pool_register(&world.hierarchy_pool, kind)
 }
 
-/* See is_hierarchy_registered. */
+/* Checks whether `kind` is registered as a hierarchy. */
 world_is_hierarchy_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return hierarchy_pool_is_registered(&world.hierarchy_pool, kind)
 }
@@ -851,7 +847,24 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 /* Marks the thing dirty after a write of `kind`, if it is tracked. Needs the thing to have the part. */
 @(private)
 mark_written :: #force_inline proc(world: ^World($K), thing: Thing, kind: K) {
-	dirty_pool_on_write(&world.dirty_pool, thing, kind, world.part_pool.sets[kind].parts_size)
+	dirty_pool_on_write(&world.dirty_pool, thing, kind, world.part_pool.sets[kind].parts_count)
+}
+
+@(private = "file", disabled = ODIN_DISABLE_ASSERT)
+assert_kind_free :: proc(world: ^World($K), kind: K, loc := #caller_location) {
+	role: string
+	switch {
+	case part_pool_is_registered(&world.part_pool, kind):
+		role = "a part"
+	case stash_pool_is_registered(&world.stash_pool, kind):
+		role = "a stash"
+	case hierarchy_pool_is_registered(&world.hierarchy_pool, kind):
+		role = "a hierarchy"
+	case:
+		return
+	}
+
+	fmt.assertf(false, "Kind %v is already registered as %v.", kind, role, loc = loc)
 }
 
 @(private = "file")

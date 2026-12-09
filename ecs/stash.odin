@@ -11,14 +11,13 @@ Keeps one value per stash kind, packed into a single buffer allocated up front. 
 moves, so pointers to stashes stay valid until `destroy`.
 */
 Stash_Pool :: struct($K: typeid) where intrinsics.type_is_enum(K) {
-	stashes_data:     []byte,
-	stashes_size:     int,
-	stashes_capacity: int,
-	offsets:          [K]int,
-	destroy_procs:    [K]proc(stash: rawptr),
-	registered:       bit_set[K],
-	types:            [K]typeid,
-	allocator:        mem.Allocator,
+	stashes_data:  []byte,
+	stashes_size:  int,
+	offsets:       [K]int,
+	destroy_procs: [K]proc(stash: rawptr),
+	registered:    bit_set[K],
+	types:         [K]typeid,
+	allocator:     mem.Allocator,
 }
 
 // >----------------------------------------------------------------- Stash_Pool
@@ -40,11 +39,10 @@ stash_pool_init :: proc(
 	if err != nil do panic("Failed to allocate memory for stash pool.")
 
 	pool^ = Stash_Pool(K) {
-		stashes_data     = data,
-		stashes_size     = 0,
-		stashes_capacity = capacity,
-		offsets          = [K]int{},
-		allocator        = allocator,
+		stashes_data = data,
+		stashes_size = 0,
+		offsets      = [K]int{},
+		allocator    = allocator,
 	}
 }
 
@@ -89,12 +87,12 @@ stash_pool_register :: proc(
 	offset := int(start - base)
 
 	required_size := offset + size_of(T)
-	if required_size > pool.stashes_capacity {
+	if required_size > len(pool.stashes_data) {
 		fmt.panicf(
 			"Stash pool is out of memory: %v needs %v bytes, the capacity is %v. Consider increasing the capacity.",
 			kind,
 			required_size,
-			pool.stashes_capacity,
+			len(pool.stashes_data),
 		)
 	}
 

@@ -145,7 +145,7 @@ stash_pool_fills_capacity_exactly :: proc(t: ^testing.T) {
 	ecs.stash_pool_register(&pool, .Gravity, u64)
 
 	testing.expect_value(t, pool.stashes_size, 2 * size_of(u64))
-	testing.expect_value(t, pool.stashes_capacity, 2 * size_of(u64))
+	testing.expect_value(t, len(pool.stashes_data), 2 * size_of(u64))
 }
 
 @(test)
@@ -163,13 +163,10 @@ stash_pool_zero_sized_stash :: proc(t: ^testing.T) {
 
 @(test)
 stash_pool_register_panics_when_out_of_memory :: proc(t: ^testing.T) {
-	// The panic skips any cleanup, so take the buffer from the stack instead of the heap.
-	backing: [64]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, size_of(u32), mem.arena_allocator(&arena))
+	ecs.stash_pool_init(&pool, size_of(u32), allocator)
 
 	testing.expect_assert_message(
 		t,
@@ -184,12 +181,10 @@ stash_pool_register_twice_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	backing: [64]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 32, mem.arena_allocator(&arena))
+	ecs.stash_pool_init(&pool, 32, allocator)
 	ecs.stash_pool_register(&pool, .Gravity, f32)
 
 	testing.expect_assert_message(t, "Stash kind Gravity is already registered.")
@@ -202,12 +197,10 @@ stash_pool_get_wrong_type_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	backing: [64]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 32, mem.arena_allocator(&arena))
+	ecs.stash_pool_init(&pool, 32, allocator)
 	ecs.stash_pool_register(&pool, .Gravity, f32)
 
 	testing.expect_assert_message(t, "Stash kind Gravity is a f32, not a f64.")
@@ -220,12 +213,10 @@ stash_pool_get_unregistered_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	backing: [64]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 32, mem.arena_allocator(&arena))
+	ecs.stash_pool_init(&pool, 32, allocator)
 
 	testing.expect_assert_message(t, "Stash kind Time is not registered.")
 	ecs.stash_pool_get(&pool, .Time, Time)

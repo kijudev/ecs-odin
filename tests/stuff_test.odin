@@ -1,6 +1,5 @@
 package ecs_tests
 
-import "core:mem"
 import "core:testing"
 
 import ecs "../ecs"
@@ -8,10 +7,10 @@ import ecs "../ecs"
 @(private = "file")
 make_world :: proc(world: ^World) {
 	ecs.world_init(world, {capacity = ecs.THING_POOL_MIN_CAPACITY})
-	ecs.register_part(world, .Position, Position)
-	ecs.register_part(world, .Velocity, Velocity)
-	ecs.register_part(world, .Tag, Tag)
-	ecs.register_stash(world, .Time, Time)
+	ecs.world_register_part(world, .Position, Position)
+	ecs.world_register_part(world, .Velocity, Velocity)
+	ecs.world_register_part(world, .Tag, Tag)
+	ecs.world_register_stash(world, .Time, Time)
 }
 
 // Every call goes through the short names with a Stuff, so this also checks that the groups
@@ -119,20 +118,12 @@ access_things: [2]ecs.Thing
 
 @(private = "file")
 make_access_world :: proc(world: ^World, allocator := context.allocator) {
-	ecs.world_init(
-		world,
-		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
-			static_allocator = allocator,
-			dynamic_allocator = allocator,
-		},
-	)
-	ecs.register_part(world, .Position, Position)
-	ecs.register_part(world, .Velocity, Velocity)
-	ecs.register_part(world, .Tag, Tag)
-	ecs.register_stash(world, .Time, Time)
-	ecs.register_hierarchy(world, .Transform)
+	init_test_world(world, allocator)
+	ecs.world_register_part(world, .Position, Position)
+	ecs.world_register_part(world, .Velocity, Velocity)
+	ecs.world_register_part(world, .Tag, Tag)
+	ecs.world_register_stash(world, .Time, Time)
+	ecs.world_register_hierarchy(world, .Transform)
 
 	a, b := ecs.spawn(world), ecs.spawn(world)
 	ecs.set_now(world, a, .Position, Position{1, 2})
@@ -159,9 +150,9 @@ access_everything_system :: proc(stuff: Stuff) {
 	_ = ecs.get_first_child(stuff, .Transform, a)
 	_ = ecs.get_next_sibling(stuff, .Transform, b)
 	children := ecs.iter_children(stuff, .Transform, a)
-	for _ in ecs.hierarchy_children_iter(&children) {}
+	for _ in ecs.iter(&children) {}
 	roots := ecs.iter_roots(stuff, .Transform)
-	for _ in ecs.hierarchy_children_iter(&roots) {}
+	for _ in ecs.iter(&roots) {}
 	_ = ecs.is_ancestor(stuff, .Transform, a, b)
 	_ = ecs.get_hierarchy_order(stuff, .Transform)
 	_ = ecs.get_hierarchy_depths(stuff, .Transform)
@@ -169,7 +160,7 @@ access_everything_system :: proc(stuff: Stuff) {
 	_ = ecs.get_subtree(stuff, .Transform, a)
 
 	query := ecs.hierarchy_query_make(stuff, .Transform, {.Position}, {.Velocity})
-	for _ in ecs.hierarchy_query_iter(&query) {
+	for _ in ecs.iter(&query) {
 		_ = ecs.get_part(&query, .Position, Position)
 		_, _ = ecs.hierarchy_query_get_parent_part(&query, .Position, Position)
 		ecs.write_part(&query, .Position, Position).x += 1
@@ -221,13 +212,14 @@ access_reads_system :: proc(stuff: Stuff) {
 	_ = ecs.get_parent(stuff, .Transform, b)
 
 	query := ecs.hierarchy_query_make(stuff, .Transform, {.Position}, {})
-	for _ in ecs.hierarchy_query_iter(&query) do _ = ecs.get_part(&query, .Position, Position)
+	for _ in ecs.iter(&query) do _ = ecs.get_part(&query, .Position, Position)
 
 	append(&system_log, 42)
 }
 
+// What's under test is that declared reads don't assert, the read procs are tested elsewhere.
 @(test)
-access_reads_only_system_reads :: proc(t: ^testing.T) {
+access_declared_reads_do_not_assert :: proc(t: ^testing.T) {
 	world: World
 	make_access_world(&world)
 	defer ecs.world_destroy(&world)
@@ -306,13 +298,10 @@ access_get_part_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_get_part_undeclared_system, "sys", {.Velocity}, {})
 
 	testing.expect_assert_message(t, "System sys reads Position without declaring it.")
@@ -330,13 +319,10 @@ access_get_stash_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_get_stash_undeclared_system, "sys", {}, {.Position})
 
 	testing.expect_assert_message(t, "System sys reads Time without declaring it.")
@@ -354,13 +340,10 @@ access_hierarchy_link_read_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(
 		&world,
 		access_hierarchy_link_read_undeclared_system,
@@ -384,13 +367,10 @@ access_hierarchy_order_read_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_hierarchy_order_read_undeclared_system, "sys", {}, {})
 
 	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
@@ -408,13 +388,10 @@ access_write_part_only_read_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_write_part_only_read_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
@@ -432,13 +409,10 @@ access_write_stash_only_read_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_write_stash_only_read_system, "sys", {.Time}, {})
 
 	testing.expect_assert_message(t, "System sys writes Time without declaring it in writes.")
@@ -456,13 +430,10 @@ access_set_now_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_set_now_undeclared_system, "sys", {.Velocity}, {.Position})
 
 	testing.expect_assert_message(t, "System sys writes Velocity without declaring it in writes.")
@@ -480,13 +451,10 @@ access_attach_now_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_attach_now_undeclared_system, "sys", {.Transform}, {})
 
 	testing.expect_assert_message(t, "System sys writes Transform without declaring it in writes.")
@@ -504,13 +472,10 @@ access_query_include_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_query_include_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Velocity without declaring it.")
@@ -528,13 +493,10 @@ access_query_exclude_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_query_exclude_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Tag without declaring it.")
@@ -552,13 +514,10 @@ access_query_hierarchy_undeclared_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_query_hierarchy_undeclared_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys reads Transform without declaring it.")
@@ -569,7 +528,7 @@ access_query_hierarchy_undeclared_asserts :: proc(t: ^testing.T) {
 @(private = "file")
 access_query_write_part_only_read_system :: proc(stuff: Stuff) {
 	query := ecs.query_make(stuff, {.Position}, {})
-	for _ in ecs.query_iter(&query) do ecs.write_part(&query, .Position, Position).x = 0
+	for _ in ecs.iter(&query) do ecs.write_part(&query, .Position, Position).x = 0
 }
 
 @(test)
@@ -577,13 +536,10 @@ access_query_write_part_only_read_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_query_write_part_only_read_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
@@ -601,13 +557,10 @@ access_kill_now_undeclared_part_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_kill_now_system, "sys", {}, {.Position, .Transform})
 
 	testing.expect_assert_message(
@@ -623,13 +576,10 @@ access_kill_now_undeclared_hierarchy_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(&world, access_kill_now_system, "sys", {}, {.Position, .Velocity})
 
 	testing.expect_assert_message(
@@ -650,13 +600,10 @@ access_kill_tree_now_undeclared_descendant_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	ecs.world_schedule(
 		&world,
 		access_kill_tree_now_undeclared_descendant_system,
@@ -678,13 +625,10 @@ restricted_stuff_asserts_without_a_system :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_access_world(&world, mem.arena_allocator(&arena))
+	make_access_world(&world, allocator)
 	stuff := ecs.stuff_make_restricted(&world, {name = "manual", reads = {.Position}})
 
 	testing.expect_assert_message(

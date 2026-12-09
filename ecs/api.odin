@@ -1,95 +1,5 @@
 package ecs
 
-// >---------------------------------------------------------------------- Setup
-
-/*
-Registers `kind` as a part of type `T`. `destroy` runs on a part whenever the world drops it:
-on remove, overwrite, kill, reset and destroy.
-
-Asserts:
-- `kind` is not registered as a part yet.
-- `kind` is not registered as a stash or a hierarchy.
-*/
-register_part :: world_register_part
-
-/* Checks whether `kind` is registered as a part. */
-is_part_registered :: world_is_part_registered
-
-/*
-Makes the part `kind` sortable with `sort_parts_by_key` and `sort_parts_by`. Nothing is allocated
-until the first sort, from then on it keeps a second copy of the parts and things, swapped in on
-every sort, plus the order and keys of the last one.
-
-Asserts:
-- `kind` is a registered part.
-- `kind` is not sortable yet.
-*/
-register_sortable :: world_register_sortable
-
-/* Checks whether the part `kind` is sortable. */
-is_sortable_registered :: world_is_sortable_registered
-
-/*
-Checks whether no part of `kind` moved since its last sort: nothing was added or removed, killed
-things included. Writing values doesn't count, check `is_dirty` for that when sorting by a value.
-
-Asserts:
-- `kind` is sortable, see `register_sortable`.
-- the system declared `kind` in its reads or writes (stuff variant).
-*/
-is_sorted :: proc {
-	world_is_sorted,
-	stuff_is_sorted,
-}
-
-/*
-Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
-and destroy.
-
-Asserts:
-- `kind` is not registered as a stash yet.
-- `kind` is not registered as a part or a hierarchy.
-
-Panics:
-- the stash doesn't fit in the remaining stash capacity.
-*/
-register_stash :: world_register_stash
-
-/* Checks whether `kind` is registered as a stash. */
-is_stash_registered :: world_is_stash_registered
-
-/*
-Registers `kind` as a hierarchy: one tree structure over things, with room for every thing the
-world can hold. Several kinds make several independent hierarchies. Put the kind in a system's
-`reads` or `writes` like a part kind to order systems that touch it.
-
-Asserts:
-- `kind` is not registered as a hierarchy yet.
-- `kind` is not registered as a part or a stash.
-*/
-register_hierarchy :: world_register_hierarchy
-
-/* Checks whether `kind` is registered as a hierarchy. */
-is_hierarchy_registered :: world_is_hierarchy_registered
-
-/*
-Starts tracking whether `kind` was written since the last `clear_dirty`.
-
-For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
-that grows to the most things marked between clears. Writes mark a thing: `set_now`, `add_now`,
-`write_part` and the applied `set_later`/`add_later`. `write_parts` marks the whole kind.
-
-For a stash, it is one flag, set by `write_stash`. Costs nothing.
-
-Asserts:
-- `kind` is a registered part or stash.
-- `kind` is not tracked yet.
-*/
-register_dirty :: world_register_dirty
-
-/* Checks whether `kind` is tracked as dirty. */
-is_dirty_registered :: world_is_dirty_registered
-
 // >--------------------------------------------------------------------- Things
 
 /*
@@ -177,10 +87,69 @@ count_free :: proc {
 	stuff_count_free,
 }
 
+// >-------------------------------------------------------------------- Queries
+
+/*
+Makes a query ready for the first `iter`. It walks the smallest part set of `include`.
+
+Asserts:
+- `include` is not empty.
+- no kind is in both `include` and `exclude`.
+- every kind of `include` is a registered part.
+- the system declared every kind of `include` and `exclude` in its reads or writes (stuff
+  variant).
+*/
+query_make :: proc {
+	world_query_make,
+	stuff_query_make,
+}
+
+/*
+Makes a query ready for the first `iter` that walks the part set of `kind` in its order, for
+example after `sort_parts_by_key`, instead of the smallest part set of `include`.
+
+Asserts:
+- `kind` is in `include`.
+- the asserts of `query_make`.
+*/
+query_make_ordered :: proc {
+	world_query_make_ordered,
+	stuff_query_make_ordered,
+}
+
+/*
+Makes a query ready for the first `iter` that walks the order of the hierarchy of `kind`, so a
+parent always comes before its children. The hierarchy has to be rebuilt since its last change.
+Things in the hierarchy without the parts are skipped, their children are still visited.
+
+Asserts:
+- `kind` is a registered hierarchy.
+- the hierarchy didn't change since its last rebuild.
+- the asserts of `query_make`, with `kind` declared too (stuff variant).
+*/
+hierarchy_query_make :: proc {
+	world_hierarchy_query_make,
+	stuff_hierarchy_query_make,
+}
+
+/*
+Advances a query or iterator, for `for thing in iter(&it)`.
+
+Returns the next thing and true, or false once there are no more. What may change while
+iterating depends on the iterator, see its advance proc.
+*/
+iter :: proc {
+	query_iter,
+	hierarchy_query_iter,
+	hierarchy_children_iter,
+	hierarchy_subtree_iter,
+	dirty_iter,
+}
+
 /*
 Gets the query's current thing.
 
-Returns THING_NIL before the first `query_iter` / `hierarchy_query_iter` and once it returns false.
+Returns THING_NIL before the first `iter` and once it returns false.
 */
 get_thing :: proc {
 	query_get_thing,
@@ -229,7 +198,7 @@ Gets the thing's part, for writing. The query variants get it from the current t
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
 The pointer is valid until any part of this kind is added, removed or sorted. Marks the
-thing dirty if `kind` is tracked, see `register_dirty`. The mark happens here, writing through a
+thing dirty if `kind` is tracked, see `world_register_dirty`. The mark happens here, writing through a
 pointer kept from earlier marks nothing.
 
 Asserts:
@@ -265,7 +234,7 @@ get_parts :: proc {
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
 The slice is valid until any part of this kind is added, removed or sorted. Marks the
-whole kind dirty if it is tracked, see `register_dirty`.
+whole kind dirty if it is tracked, see `world_register_dirty`.
 
 Asserts:
 - `kind` is a registered part.
@@ -420,7 +389,7 @@ Invalidates every part pointer and slice of this kind, like adding or removing. 
 while iterating it.
 
 Asserts:
-- `kind` is sortable, see `register_sortable`.
+- `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variant).
 */
@@ -435,7 +404,7 @@ Sorts the parts of `kind` so `less` holds between every part and the ones after 
 cheap to store.
 
 Asserts:
-- `kind` is sortable, see `register_sortable`.
+- `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variant).
 */
@@ -451,13 +420,26 @@ over the sorted parts visits every parent before its children, one depth after a
 few linear passes of a radix sort.
 
 Asserts:
-- `kind` is sortable, see `register_sortable`.
+- `kind` is a registered part.
 - `hierarchy` is a registered hierarchy, rebuilt since its last change.
 - the system declared `kind` in its writes and `hierarchy` in its reads or writes (stuff variant).
 */
 sort_parts_by_depth :: proc {
 	world_sort_parts_by_depth,
 	stuff_sort_parts_by_depth,
+}
+
+/*
+Checks whether no part of `kind` moved since its last sort: nothing was added or removed, killed
+things included. Writing values doesn't count, check `is_dirty` for that when sorting by a value.
+
+Asserts:
+- `kind` is a registered part.
+- the system declared `kind` in its reads or writes (stuff variant).
+*/
+is_sorted :: proc {
+	world_is_sorted,
+	stuff_is_sorted,
 }
 
 /*
@@ -607,7 +589,7 @@ get_next_sibling :: proc {
 
 /*
 Makes an iterator over the thing's children, in the order they were attached. Advance it with
-`for child in hierarchy_children_iter(&it)`. Attaching, detaching or killing while iterating
+`for child in iter(&it)`. Attaching, detaching or killing while iterating
 is not supported.
 
 A dead thing has no children.
@@ -721,7 +703,7 @@ the write procs can't see.
 Returns false if the thing is dead or doesn't have the part (part variants only).
 
 Asserts:
-- `kind` is tracked, see `register_dirty`.
+- `kind` is tracked, see `world_register_dirty`.
 - the system declared `kind` in its writes (stuff variants).
 */
 mark_dirty :: proc {
@@ -734,15 +716,15 @@ mark_dirty :: proc {
 /*
 Checks whether the thing's part was written since the last clear. Without a thing, it checks the
 whole kind, whatever its role:
-- a part: some thing was marked since the last `clear_dirty`. Can be true when the marked things
+- a part: some thing was marked since the last `world_clear_dirty`. Can be true when the marked things
   died or lost the part since, never false after a write.
-- a stash: it was written since the last `clear_dirty`.
+- a stash: it was written since the last `world_clear_dirty`.
 - a hierarchy: it changed since its last rebuild, which is what clears it.
 
 Returns false if the thing is dead or doesn't have the part (thing variants only).
 
 Asserts:
-- `kind` is tracked, see `register_dirty`, unless it is a hierarchy.
+- `kind` is tracked, see `world_register_dirty`, unless it is a hierarchy.
 - the system declared `kind` in its reads or writes (stuff variants).
 */
 is_dirty :: proc {
@@ -754,30 +736,17 @@ is_dirty :: proc {
 
 /*
 Makes an iterator over the things whose part was written since the last clear, for
-`for thing in dirty_iter(&it)`. Each comes once, alive and with the part, in the order it was
+`for thing in iter(&it)`. Each comes once, alive and with the part, in the order it was
 first written. If the whole kind is dirty, it walks every thing with the part instead.
 
 Asserts:
-- `kind` is tracked, see `register_dirty`.
+- `kind` is tracked, see `world_register_dirty`.
 - the system declared `kind` in its reads or writes (stuff variant).
 */
 iter_dirty :: proc {
 	world_iter_dirty,
 	stuff_iter_dirty,
 }
-
-/*
-Unmarks every thing of `kind`, or the stash. Call it right after the last system that reads the marks: marks
-made between that system and the clear are lost. There is one set of marks per kind, so two
-readers at different rates can't both rely on it.
-
-Asserts:
-- `kind` is tracked, see `register_dirty`.
-*/
-clear_dirty :: world_clear_dirty
-
-/* Unmarks every tracked part and stash, see `clear_dirty`. */
-clear_dirties :: world_clear_dirties
 
 // >-------------------------------------------------------------------- Stashes
 
@@ -798,7 +767,7 @@ get_stash :: proc {
 Gets the stash, for writing.
 
 The pointer is never nil and stays valid until the world is destroyed. Marks the stash dirty if
-`kind` is tracked, see `register_dirty`.
+`kind` is tracked, see `world_register_dirty`.
 
 Asserts:
 - `kind` is a registered stash.

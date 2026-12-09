@@ -13,29 +13,21 @@ CAPACITY :: ecs.DIRTY_SET_MIN_CAPACITY
 // Position and Velocity are tracked, Tag is a part that isn't.
 @(private = "file")
 make_dirty_world :: proc(world: ^World, allocator := context.allocator) {
-	ecs.world_init(
-		world,
-		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
-			static_allocator = allocator,
-			dynamic_allocator = allocator,
-		},
-	)
-	ecs.register_part(world, .Position, Position)
-	ecs.register_part(world, .Velocity, Velocity)
-	ecs.register_part(world, .Tag, Tag)
-	ecs.register_stash(world, .Time, Time)
-	ecs.register_hierarchy(world, .Transform)
-	ecs.register_dirty(world, .Position)
-	ecs.register_dirty(world, .Velocity)
+	init_test_world(world, allocator)
+	ecs.world_register_part(world, .Position, Position)
+	ecs.world_register_part(world, .Velocity, Velocity)
+	ecs.world_register_part(world, .Tag, Tag)
+	ecs.world_register_stash(world, .Time, Time)
+	ecs.world_register_hierarchy(world, .Transform)
+	ecs.world_register_dirty(world, .Position)
+	ecs.world_register_dirty(world, .Velocity)
 }
 
 // Collects what the iterator yields.
 @(private = "file")
 collect_dirty :: proc(it: ^ecs.Dirty_Iter) -> [dynamic; 16]ecs.Thing {
 	things: [dynamic; 16]ecs.Thing
-	for thing in ecs.dirty_iter(it) do append(&things, thing)
+	for thing in ecs.iter(it) do append(&things, thing)
 	return things
 }
 
@@ -54,7 +46,7 @@ spawn_clean :: proc(world: ^World, count: int) {
 		ecs.set_now(world, thing, .Position, Position{})
 		ecs.set_now(world, thing, .Velocity, Velocity{})
 	}
-	ecs.clear_dirties(world)
+	ecs.world_clear_dirties(world)
 }
 
 @(private = "file")
@@ -246,7 +238,7 @@ writes_mark_and_reads_do_not :: proc(t: ^testing.T) {
 	ecs.add_now(&world, b, .Velocity)
 	ecs.set_now(&world, c, .Velocity, Velocity{})
 	ecs.add_now(&world, d, .Tag)
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 
 	_, _ = ecs.get_part(&world, a, .Velocity, Velocity)
 	_ = ecs.get_parts(&world, .Velocity, Velocity)
@@ -280,7 +272,7 @@ write_parts_marks_the_whole_kind :: proc(t: ^testing.T) {
 	ecs.set_now(&world, a, .Position, Position{})
 	ecs.set_now(&world, a, .Velocity, Velocity{})
 	ecs.set_now(&world, b, .Position, Position{})
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 
 	_ = ecs.write_parts(&world, .Position, Position)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
@@ -293,7 +285,7 @@ write_parts_marks_the_whole_kind :: proc(t: ^testing.T) {
 		testing.expect_value(t, things[1], b)
 	}
 
-	ecs.clear_dirty(&world, .Position)
+	ecs.world_clear_dirty(&world, .Position)
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 }
 
@@ -326,21 +318,16 @@ query_writes_mark_only_the_things_written :: proc(t: ^testing.T) {
 	}
 	ecs.attach_now(&world, .Transform, b, a)
 	ecs.world_rebuild_hierarchy(&world, .Transform)
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position, .Velocity}, {})
-	for thing in ecs.query_iter(&query) {
+	query := ecs.query_make(&world, {.Position, .Velocity}, {})
+	for thing in ecs.iter(&query) {
 		_ = ecs.get_part(&query, .Velocity, Velocity)
 		if thing == a do ecs.write_part(&query, .Position, Position).x = 1
 	}
 
-	hierarchy_query := ecs.hierarchy_query_make(
-		ecs.stuff_make_unrestricted(&world),
-		.Transform,
-		{.Velocity},
-		{},
-	)
-	for thing in ecs.hierarchy_query_iter(&hierarchy_query) {
+	hierarchy_query := ecs.hierarchy_query_make(&world, .Transform, {.Velocity}, {})
+	for thing in ecs.iter(&hierarchy_query) {
 		if thing == b do ecs.write_part(&hierarchy_query, .Velocity, Velocity).x = 1
 	}
 
@@ -358,7 +345,7 @@ mark_dirty_marks_without_writing :: proc(t: ^testing.T) {
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.set_now(&world, a, .Position, Position{})
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 
 	testing.expect(t, ecs.mark_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
@@ -389,6 +376,44 @@ iter_dirty_skips_killed_and_removed_things :: proc(t: ^testing.T) {
 		testing.expect_value(t, things[0], c)
 	}
 	testing.expect(t, !ecs.is_dirty(&world, b, .Position))
+}
+
+@(test)
+iter_dirty_all_walks_the_sorted_set :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+
+	for x in ([]f32{3, 1, 2}) do ecs.set_now(&world, ecs.spawn(&world), .Position, Position{x, 0})
+	ecs.world_clear_dirties(&world)
+	_ = ecs.write_parts(&world, .Position, Position)
+	testing.expect(t, is_all(&world, .Position))
+
+	ecs.sort_parts_by_key(&world, .Position, Position, proc(part: Position) -> f32 {return part.x})
+	things := dirty_things(&world, .Position)
+	expect_things(t, things[:], ecs.get_things(&world, .Position))
+}
+
+@(test)
+kill_tree_now_unmarks_the_whole_subtree :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	spawn_clean(&world, 8)
+
+	root, child, grandchild, other :=
+		ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
+	ecs.attach_now(&world, .Transform, child, root)
+	ecs.attach_now(&world, .Transform, grandchild, child)
+	for thing in ([]ecs.Thing{root, child, grandchild, other}) {
+		ecs.set_now(&world, thing, .Position, Position{})
+	}
+
+	ecs.kill_tree_now(&world, .Transform, root)
+
+	things := dirty_things(&world, .Position)
+	expect_things(t, things[:], {other})
+	testing.expect(t, !ecs.is_dirty(&world, grandchild, .Position))
 }
 
 @(test)
@@ -444,13 +469,13 @@ iter_dirty_visits_things_marked_while_iterating :: proc(t: ^testing.T) {
 		thing = ecs.spawn(&world)
 		ecs.set_now(&world, thing, .Position, Position{})
 	}
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 	ecs.mark_dirty(&world, things[0], .Position)
 
 	// Each visit marks the next thing, growing the list under the iterator.
 	visited := 0
 	it := ecs.iter_dirty(&world, .Position)
-	for thing in ecs.dirty_iter(&it) {
+	for thing in ecs.iter(&it) {
 		testing.expect_value(t, thing, things[visited])
 		visited += 1
 		if visited < len(things) do ecs.write_part(&world, things[visited], .Position, Position).x = 1
@@ -466,7 +491,7 @@ marking_every_part_switches_to_all :: proc(t: ^testing.T) {
 
 	a, b, c := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
 	for thing in ([]ecs.Thing{a, b, c}) do ecs.set_now(&world, thing, .Position, Position{})
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 
 	ecs.write_part(&world, a, .Position, Position).x = 1
 	ecs.mark_dirty(&world, b, .Position)
@@ -491,8 +516,8 @@ unmarked_and_unchecked_writes_do_not_mark :: proc(t: ^testing.T) {
 	_ = ecs.write_parts_unmarked(&world, .Velocity, Velocity)
 	_ = ecs.write_parts_unchecked(&world, .Velocity, Velocity)
 
-	query := ecs.query_make(ecs.stuff_make_unrestricted(&world), {.Position}, {})
-	for _ in ecs.query_iter(&query) {
+	query := ecs.query_make(&world, {.Position}, {})
+	for _ in ecs.iter(&query) {
 		ecs.write_part_unmarked(&query, .Position, Position).y = 1
 		ecs.write_part_unchecked(&query, .Position, Position).y = 2
 	}
@@ -507,14 +532,15 @@ unmarked_and_unchecked_writes_do_not_mark :: proc(t: ^testing.T) {
 @(private = "file")
 dirty_reader_system :: proc(stuff: Stuff) {
 	it := ecs.iter_dirty(stuff, .Position)
-	for thing in ecs.dirty_iter(&it) {
-		if ecs.is_dirty(stuff, thing, .Position) do append(&system_log, 50)
+	for thing in ecs.iter(&it) do append(&system_log, int(thing.idx))
+	for thing in ecs.get_things(stuff, .Position) {
+		if ecs.is_dirty(stuff, thing, .Position) do append(&system_log, 100 + int(thing.idx))
 	}
 }
 
 @(private = "file")
 dirty_marker_system :: proc(stuff: Stuff) {
-	for thing in ecs.get_things(stuff, .Position) do ecs.mark_dirty(stuff, thing, .Position)
+	ecs.mark_dirty(stuff, ecs.get_things(stuff, .Position)[2], .Position)
 }
 
 @(test)
@@ -523,16 +549,20 @@ systems_read_and_mark_with_declared_access :: proc(t: ^testing.T) {
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
 
-	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.clear_dirties(&world)
+	// Few enough marks that the set keeps a list instead of switching to all.
+	spawn_clean(&world, 8)
+	marked := int(ecs.get_things(&world, .Position)[2].idx)
 
 	ecs.world_schedule(&world, dirty_marker_system, "dirty_marker_system", {}, {.Position})
 	ecs.world_schedule(&world, dirty_reader_system, "dirty_reader_system", {.Position}, {})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
-	testing.expect_value(t, system_log_count(50), 1)
+	testing.expect(t, !is_all(&world, .Position))
+	if testing.expect_value(t, len(system_log), 2) {
+		testing.expect_value(t, system_log[0], marked)
+		testing.expect_value(t, system_log[1], 100 + marked)
+	}
 }
 
 @(test)
@@ -540,14 +570,11 @@ mark_dirty_without_writes_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
-	ecs.set_now(&world, ecs.spawn(&world), .Position, Position{})
+	make_dirty_world(&world, allocator)
+	spawn_clean(&world, 3)
 	ecs.world_schedule(&world, dirty_marker_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
@@ -591,13 +618,10 @@ write_unmarked_still_checks_access :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 	ecs.world_schedule(&world, dirty_unmarked_system, "sys", {.Position}, {})
 
 	testing.expect_assert_message(t, "System sys writes Position without declaring it in writes.")
@@ -612,8 +636,8 @@ write_stash_marks_a_tracked_stash :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
-	ecs.register_dirty(&world, .Time)
-	testing.expect(t, ecs.is_dirty_registered(&world, .Time))
+	ecs.world_register_dirty(&world, .Time)
+	testing.expect(t, ecs.world_is_dirty_registered(&world, .Time))
 
 	_ = ecs.get_stash(&world, .Time, Time)
 	testing.expect(t, !ecs.is_dirty(&world, .Time), "reads don't mark")
@@ -621,7 +645,7 @@ write_stash_marks_a_tracked_stash :: proc(t: ^testing.T) {
 	ecs.write_stash(&world, .Time, Time).delta = 1
 	testing.expect(t, ecs.is_dirty(&world, .Time))
 
-	ecs.clear_dirty(&world, .Time)
+	ecs.world_clear_dirty(&world, .Time)
 	testing.expect(t, !ecs.is_dirty(&world, .Time))
 
 	ecs.mark_dirty(&world, .Time)
@@ -635,7 +659,7 @@ a_stash_starts_clean_when_registered :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	ecs.write_stash(&world, .Time, Time).delta = 1
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Time)
 	testing.expect(t, !ecs.is_dirty(&world, .Time), "writes before registering don't count")
 }
 
@@ -644,7 +668,7 @@ unmarked_and_unchecked_stash_writes_do_not_mark :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Time)
 
 	ecs.write_stash_unmarked(&world, .Time, Time).delta = 1
 	ecs.write_stash_unchecked(&world, .Time, Time).delta += 1
@@ -658,7 +682,7 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Time)
 
 	a := ecs.spawn(&world)
 	ecs.set_now(&world, a, .Position, Position{})
@@ -666,16 +690,16 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	ecs.write_stash(&world, .Time, Time).delta = 1
 
 	// Clearing one kind leaves the others, parts and stashes alike.
-	ecs.clear_dirty(&world, .Position)
+	ecs.world_clear_dirty(&world, .Position)
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, a, .Velocity))
 	testing.expect(t, ecs.is_dirty(&world, .Time))
 	ecs.set_now(&world, a, .Position, Position{})
-	ecs.clear_dirty(&world, .Time)
+	ecs.world_clear_dirty(&world, .Time)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 
 	ecs.write_stash(&world, .Time, Time).delta = 2
-	ecs.clear_dirties(&world)
+	ecs.world_clear_dirties(&world)
 	testing.expect(t, !ecs.is_dirty(&world, .Time))
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 
@@ -684,8 +708,8 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	ecs.write_stash(&world, .Time, Time).delta = 3
 	ecs.world_reset(&world)
 	position := ecs.dirty_pool_get_set(&world.dirty_pool, .Position)
-	testing.expect(t, ecs.is_dirty_registered(&world, .Position))
-	testing.expect(t, ecs.is_dirty_registered(&world, .Time))
+	testing.expect(t, ecs.world_is_dirty_registered(&world, .Position))
+	testing.expect(t, ecs.world_is_dirty_registered(&world, .Time))
 	testing.expect_value(t, len(ecs.dirty_set_get_things(position)), 0)
 	testing.expect(t, !ecs.is_dirty(&world, .Time))
 }
@@ -716,7 +740,7 @@ systems_read_and_mark_stashes_with_declared_access :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Time)
 
 	ecs.world_schedule(&world, stash_unchecked_system, "stash_unchecked_system", {}, {})
 	ecs.world_schedule(&world, stash_marker_system, "stash_marker_system", {}, {.Time})
@@ -734,13 +758,10 @@ write_stash_unmarked_still_checks_access :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	// The assert skips any cleanup, so take the pools from an arena instead of the heap.
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 	ecs.world_schedule(&world, stash_unmarked_system, "sys", {.Time}, {})
 
 	testing.expect_assert_message(t, "System sys writes Time without declaring it in writes.")
@@ -753,12 +774,10 @@ is_dirty_on_an_untracked_stash_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Dirty kind Time is not registered.")
 	ecs.is_dirty(&world, .Time)
@@ -770,16 +789,14 @@ register_dirty_stash_twice_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
-	ecs.register_dirty(&world, .Time)
+	make_dirty_world(&world, allocator)
+	ecs.world_register_dirty(&world, .Time)
 
 	testing.expect_assert_message(t, "Dirty kind Time is already registered.")
-	ecs.register_dirty(&world, .Time)
+	ecs.world_register_dirty(&world, .Time)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -790,18 +807,16 @@ register_dirty_on_a_hierarchy_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 
 	testing.expect_assert_message(
 		t,
 		"Kind Transform has to be registered as a part or a stash to track it as dirty.",
 	)
-	ecs.register_dirty(&world, .Transform)
+	ecs.world_register_dirty(&world, .Transform)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -810,15 +825,13 @@ register_dirty_twice_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 
 	testing.expect_assert_message(t, "Dirty kind Position is already registered.")
-	ecs.register_dirty(&world, .Position)
+	ecs.world_register_dirty(&world, .Position)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -827,12 +840,10 @@ is_dirty_on_an_untracked_kind_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [512 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	world: World
-	make_dirty_world(&world, mem.arena_allocator(&arena))
+	make_dirty_world(&world, allocator)
 	a := ecs.spawn(&world)
 
 	testing.expect_assert_message(t, "Dirty kind Tag is not registered.")
@@ -845,12 +856,9 @@ dirty_set_mark_nil_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [64 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Dirty_Set
-	allocator := mem.arena_allocator(&arena)
 	ecs.dirty_set_init(&set, CAPACITY, allocator, allocator)
 
 	testing.expect_assert_message(t, "Dirty thing can't be THING_NIL.")
@@ -863,12 +871,9 @@ dirty_set_mark_out_of_range_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
-	@(static) backing: [64 * mem.Kilobyte]byte
-	arena: mem.Arena
-	mem.arena_init(&arena, backing[:])
+	allocator := assert_allocator()
 
 	set: ecs.Dirty_Set
-	allocator := mem.arena_allocator(&arena)
 	ecs.dirty_set_init(&set, CAPACITY, allocator, allocator)
 
 	testing.expect_assert_message(t, "Dirty thing idx 64 is out of range, the capacity is 64.")
