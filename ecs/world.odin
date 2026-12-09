@@ -222,10 +222,21 @@ world_iter_alive :: proc(world: ^World($K)) -> Thing_Iter {
 	return thing_pool_iter_alive(&world.thing_pool)
 }
 
-/* See get_kinds. */
-world_get_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K] {
+/* See get_part_kinds. */
+world_get_part_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K] {
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return {}
 	return archetype_pool_get(&world.archetype_pool, thing)
+}
+
+/* See get_hierarchy_kinds. */
+world_get_hierarchy_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K] {
+	pool := &world.hierarchy_pool
+	kinds: bit_set[K]
+	for kind in pool.registered {
+		if hierarchy_set_contains(&pool.sets[kind], thing) do kinds += {kind}
+	}
+
+	return kinds
 }
 
 // >---------------------------------------------------------------- World Parts

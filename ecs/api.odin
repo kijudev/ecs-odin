@@ -101,15 +101,25 @@ iter_alive :: proc {
 }
 
 /*
-Gets the part kinds the thing has. Hierarchies and stashes are not included. On a restricted
-stuff it only has the kinds the system declared in its reads or writes, the ones `has` could ask
-about.
+Gets the part kinds the thing has. On a restricted stuff it only has the kinds the system declared
+in its reads or writes, the ones `has` could ask about.
 
 Returns an empty set for a dead thing.
 */
-get_kinds :: proc {
-	world_get_kinds,
-	stuff_get_kinds,
+get_part_kinds :: proc {
+	world_get_part_kinds,
+	stuff_get_part_kinds,
+}
+
+/*
+Gets the hierarchy kinds the thing is in, the ones where it has a parent or a child. On a
+restricted stuff it only has the kinds the system declared in its reads or writes.
+
+Returns an empty set for a dead thing.
+*/
+get_hierarchy_kinds :: proc {
+	world_get_hierarchy_kinds,
+	stuff_get_hierarchy_kinds,
 }
 
 // >-------------------------------------------------------------------- Queries

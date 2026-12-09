@@ -45,7 +45,7 @@ stuff_spawns_and_kills_in_the_world :: proc(t: ^testing.T) {
 }
 
 @(test)
-stuff_get_kinds_only_has_declared_kinds :: proc(t: ^testing.T) {
+stuff_kinds_only_have_declared_kinds :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
@@ -56,13 +56,30 @@ stuff_get_kinds_only_has_declared_kinds :: proc(t: ^testing.T) {
 	ecs.set_now(&world, thing, .Tag, Tag{})
 
 	all := ecs.stuff_make_unrestricted(&world)
-	testing.expect_value(t, ecs.get_kinds(all, thing), bit_set[Kind]{.Position, .Velocity, .Tag})
+	testing.expect_value(
+		t,
+		ecs.get_part_kinds(all, thing),
+		bit_set[Kind]{.Position, .Velocity, .Tag},
+	)
 
 	stuff := ecs.stuff_make_restricted(
 		&world,
 		{name = "manual", reads = {.Position}, writes = {.Tag, .Health}},
 	)
-	testing.expect_value(t, ecs.get_kinds(stuff, thing), bit_set[Kind]{.Position, .Tag})
+	testing.expect_value(t, ecs.get_part_kinds(stuff, thing), bit_set[Kind]{.Position, .Tag})
+
+	ecs.world_register_hierarchy(&world, .Transform)
+	ecs.world_register_hierarchy(&world, .Inside)
+	ecs.attach_now(&world, .Transform, thing, ecs.world_spawn(&world))
+	ecs.attach_now(&world, .Inside, thing, ecs.world_spawn(&world))
+	testing.expect_value(
+		t,
+		ecs.get_hierarchy_kinds(all, thing),
+		bit_set[Kind]{.Transform, .Inside},
+	)
+
+	in_stuff := ecs.stuff_make_restricted(&world, {name = "manual", reads = {.Inside}})
+	testing.expect_value(t, ecs.get_hierarchy_kinds(in_stuff, thing), bit_set[Kind]{.Inside})
 
 	it := ecs.iter_alive(stuff)
 	visited, ok := ecs.iter(&it)

@@ -85,9 +85,16 @@ stuff_iter_alive :: proc(stuff: Stuff($K)) -> Thing_Iter {
 	return world_iter_alive(stuff.world)
 }
 
-/* See get_kinds. */
-stuff_get_kinds :: proc(stuff: Stuff($K), thing: Thing) -> bit_set[K] {
-	kinds := world_get_kinds(stuff.world, thing)
+/* See get_part_kinds. */
+stuff_get_part_kinds :: proc(stuff: Stuff($K), thing: Thing) -> bit_set[K] {
+	kinds := world_get_part_kinds(stuff.world, thing)
+	if stuff.is_restricted do kinds &= stuff.access.reads | stuff.access.writes
+	return kinds
+}
+
+/* See get_hierarchy_kinds. */
+stuff_get_hierarchy_kinds :: proc(stuff: Stuff($K), thing: Thing) -> bit_set[K] {
+	kinds := world_get_hierarchy_kinds(stuff.world, thing)
 	if stuff.is_restricted do kinds &= stuff.access.reads | stuff.access.writes
 	return kinds
 }
