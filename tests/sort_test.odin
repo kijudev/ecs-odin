@@ -274,6 +274,22 @@ radix_sort_keys_carries_bits_outside_the_range :: proc(t: ^testing.T) {
 }
 
 @(test)
+radix_sort_keys_ignores_bits_above_a_partial_digit :: proc(t: ^testing.T) {
+	// The range is the low 4 bits, the input position sits right above it in the same byte.
+	keys, scratch: [500]u64
+	for &key, i in keys do key = u64(i) << 4 | u64(rand.uint32() % 16)
+
+	sorted := ecs.radix_sort_keys(keys[:], scratch[:], 0, 4)
+	for i in 1 ..< len(sorted) {
+		prev, cur := sorted[i - 1], sorted[i]
+		testing.expect(t, prev & 0xF <= cur & 0xF, "Keys are out of order.")
+		if prev & 0xF == cur & 0xF {
+			testing.expect(t, prev >> 4 < cur >> 4, "Equal keys lost their order.")
+		}
+	}
+}
+
+@(test)
 radix_sort_keys_skips_constant_digits :: proc(t: ^testing.T) {
 	// Only the second byte differs, so one pass sorts it and leaves the keys in the scratch.
 	keys := [?]u64{0xAB_CD_03_EF, 0xAB_CD_01_EF, 0xAB_CD_02_EF}

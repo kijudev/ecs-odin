@@ -226,19 +226,25 @@ radix_sort_keys :: proc(keys, scratch: []u64, low_bit, high_bit: uint) -> []u64 
 	passes := int((high_bit - low_bit + 7) / 8)
 	if n < 2 || passes == 0 do return keys
 
+	// The last digit may be narrower than 8 bits when the range ends mid-byte.
+	masks: [8]u64
+	for pass in 0 ..< passes do masks[pass] = 0xFF
+	masks[passes - 1] = (u64(1) << ((high_bit - low_bit - 1) % 8 + 1)) - 1
+
 	// Every histogram in one read pass.
 	counts: [8][256]u32
 	for key in keys {
 		for pass in 0 ..< passes {
-			counts[pass][(key >> (low_bit + uint(pass) * 8)) & 0xFF] += 1
+			counts[pass][(key >> (low_bit + uint(pass) * 8)) & masks[pass]] += 1
 		}
 	}
 
 	src, dst := keys, scratch[:n]
 	for pass in 0 ..< passes {
 		shift := low_bit + uint(pass) * 8
+		mask := masks[pass]
 		count := &counts[pass]
-		if count[(src[0] >> shift) & 0xFF] == u32(n) do continue
+		if count[(src[0] >> shift) & mask] == u32(n) do continue
 
 		offset: u32
 		for &c in count {
@@ -246,7 +252,7 @@ radix_sort_keys :: proc(keys, scratch: []u64, low_bit, high_bit: uint) -> []u64 
 		}
 
 		for key in src {
-			digit := (key >> shift) & 0xFF
+			digit := (key >> shift) & mask
 			dst[count[digit]] = key
 			count[digit] += 1
 		}
