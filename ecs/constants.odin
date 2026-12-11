@@ -62,7 +62,13 @@ HIERARCHY_SET_MAX_CAPACITY :: THING_POOL_MAX_CAPACITY
 /* The deepest a thing can sit in a hierarchy, roots are at depth 0. */
 HIERARCHY_MAX_DEPTH :: int(max(Hierarchy_Depth))
 
+/* Where the depth sits in a depth sort key, above the thing idx and the slot. */
+@(private)
+DEPTH_KEY_DEPTH_SHIFT :: PART_SET_SLOT_BITS + THING_IDX_BITS
+
+#assert(DEPTH_KEY_DEPTH_SHIFT + 8 * size_of(Hierarchy_Depth) <= 64)
+
 // >---------------------------------------------------------------------- Dirty
 
-DIRTY_SET_MAX_CAPACITY :: THING_POOL_MAX_CAPACITY
 DIRTY_SET_MIN_CAPACITY :: THING_POOL_MIN_CAPACITY
+DIRTY_SET_MAX_CAPACITY :: THING_POOL_MAX_CAPACITY

@@ -464,7 +464,7 @@ assert_kills :: proc(stuff: Stuff($K), thing: Thing, loc := #caller_location) {
 	pool := &world.hierarchy_pool
 	for kind in pool.registered - access.writes {
 		fmt.assertf(
-			!hierarchy_set_contains(&pool.sets[kind], thing),
+			!hierarchy_set_has(&pool.sets[kind], thing),
 			"System %v kills thing %v in hierarchy %v without declaring it in writes.",
 			access.name,
 			thing.idx,

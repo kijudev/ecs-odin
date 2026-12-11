@@ -200,9 +200,9 @@ world_kill_with_history :: proc(world: ^World($K), thing: Thing, history: ^Histo
 	for kind in world.hierarchy_pool.registered {
 		set := &world.hierarchy_pool.sets[kind]
 
-		for child := hierarchy_set_first_child(set, thing);
+		for child := hierarchy_set_get_first_child(set, thing);
 		    child != THING_NIL;
-		    child = hierarchy_set_first_child(set, thing) {
+		    child = hierarchy_set_get_first_child(set, thing) {
 			link_with_history(world, kind, child, THING_NIL, history)
 		}
 
@@ -233,14 +233,14 @@ world_kill_tree_with_history :: proc(
 	cur := thing
 	for {
 		for {
-			child := hierarchy_set_first_child(set, cur)
+			child := hierarchy_set_get_first_child(set, cur)
 			if child == THING_NIL do break
 			cur = child
 		}
 
 		if cur == thing do break
 
-		parent := hierarchy_set_parent(set, cur)
+		parent := hierarchy_set_get_parent(set, cur)
 		world_kill_with_history(world, cur, history)
 		cur = parent
 	}
@@ -384,13 +384,13 @@ link_with_history :: proc(
 	if parent != THING_NIL && !thing_pool_is_alive(&world.thing_pool, parent) do return false
 
 	from := Log_Thing {
-		parent = hierarchy_set_parent(set, child),
-		prev   = hierarchy_set_prev_sibling(set, child),
+		parent = hierarchy_set_get_parent(set, child),
+		prev   = hierarchy_set_get_prev_sibling(set, child),
 	}
 
 	if from.parent == parent do return parent != THING_NIL
-	if from.parent != THING_NIL && hierarchy_set_parent(set, from.parent) == THING_NIL {
-		from.parent_prev = hierarchy_set_prev_sibling(set, from.parent)
+	if from.parent != THING_NIL && hierarchy_set_get_parent(set, from.parent) == THING_NIL {
+		from.parent_prev = hierarchy_set_get_prev_sibling(set, from.parent)
 	}
 
 	begin(world, history)
@@ -440,7 +440,7 @@ undo_log :: proc(world: ^World($K), history: ^History(K), log: Log(K)) {
 
 		// A former root becomes a root again, a former outsider drops out.
 		hierarchy_set_detach(set, l.child)
-		if hierarchy_set_contains(set, l.child) {
+		if hierarchy_set_has(set, l.child) {
 			hierarchy_set_attach_after(set, l.child, THING_NIL, l.from.prev, THING_NIL)
 		}
 	}

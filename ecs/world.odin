@@ -7,11 +7,6 @@ import "core:mem"
 
 // >-------------------------------------------------------- Constants and Types
 
-@(private = "file")
-DEPTH_KEY_DEPTH_SHIFT :: PART_SET_SLOT_BITS + THING_IDX_BITS
-
-#assert(DEPTH_KEY_DEPTH_SHIFT + 8 * size_of(Hierarchy_Depth) <= 64)
-
 /*
 Everything the ECS keeps: things, their parts and hierarchies, which parts were written, stashes,
 deferred commands and scheduled systems.
@@ -162,14 +157,14 @@ world_kill_tree :: proc(world: ^World($K), kind: K, thing: Thing) -> bool {
 	cur := thing
 	for {
 		for {
-			child := hierarchy_set_first_child(set, cur)
+			child := hierarchy_set_get_first_child(set, cur)
 			if child == THING_NIL do break
 			cur = child
 		}
 
 		if cur == thing do break
 
-		parent := hierarchy_set_parent(set, cur)
+		parent := hierarchy_set_get_parent(set, cur)
 		world_kill(world, cur)
 		cur = parent
 	}
@@ -209,7 +204,7 @@ world_get_hierarchy_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K]
 	pool := &world.hierarchy_pool
 	kinds: bit_set[K]
 	for kind in pool.registered {
-		if hierarchy_set_contains(&pool.sets[kind], thing) do kinds += {kind}
+		if hierarchy_set_has(&pool.sets[kind], thing) do kinds += {kind}
 	}
 
 	return kinds
@@ -402,7 +397,7 @@ world_is_dirty_kind :: proc(world: ^World($K), kind: K) -> bool {
 /* See iter_dirty. */
 world_iter_dirty :: proc(world: ^World($K), kind: K) -> Dirty_Iter {
 	set := dirty_pool_get_set(&world.dirty_pool, kind)
-	return dirty_iter_make(set, &world.part_pool.sets[kind])
+	return dirty_set_iter_things(set, &world.part_pool.sets[kind])
 }
 
 /*
@@ -515,7 +510,7 @@ world_get_parent :: proc(world: ^World($K), kind: K, child: Thing) -> Thing {
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, child) do return THING_NIL
 
-	return hierarchy_set_parent(set, child)
+	return hierarchy_set_get_parent(set, child)
 }
 
 /* See get_first_child. */
@@ -523,7 +518,7 @@ world_get_first_child :: proc(world: ^World($K), kind: K, parent: Thing) -> Thin
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, parent) do return THING_NIL
 
-	return hierarchy_set_first_child(set, parent)
+	return hierarchy_set_get_first_child(set, parent)
 }
 
 /* See get_next_sibling. */
@@ -531,7 +526,7 @@ world_get_next_sibling :: proc(world: ^World($K), kind: K, child: Thing) -> Thin
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, child) do return THING_NIL
 
-	return hierarchy_set_next_sibling(set, child)
+	return hierarchy_set_get_next_sibling(set, child)
 }
 
 /* See iter_children. */
@@ -558,7 +553,7 @@ world_is_ancestor :: proc(world: ^World($K), kind: K, ancestor, thing: Thing) ->
 
 /* See get_hierarchy_order. */
 world_get_hierarchy_order :: proc(world: ^World($K), kind: K) -> []Thing {
-	return hierarchy_set_order(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
+	return hierarchy_set_get_order(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
 }
 
 /* See get_hierarchy_depths. */

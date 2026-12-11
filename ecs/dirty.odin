@@ -12,7 +12,7 @@ see Dirty_Pool.
 
 `bits` has one bit per thing idx and keeps `things` free of duplicates: a thing is appended only
 when its bit goes from 0 to 1. Every set bit has its thing in `things`, so clearing walks the list
-instead of every bit. `all` means every thing counts as dirty, without listing them.
+instead of every bit. `is_all` means every thing counts as dirty, without listing them.
 
 Bits are cleared only by `dirty_set_remove`, for killed things, and by `dirty_set_clear`. So
 `things` can hold dead things and things that lost the part since, readers have to skip them, see
@@ -22,7 +22,7 @@ Dirty_Set :: struct {
 	bits:              []u64,
 	things:            [dynamic]Thing,
 	capacity:          int,
-	all:               bool,
+	is_all:            bool,
 	static_allocator:  mem.Allocator,
 	dynamic_allocator: mem.Allocator,
 }
@@ -51,10 +51,10 @@ the order they were first written. When the whole kind was dirty at the start, i
 thing with the part instead.
 */
 Dirty_Iter :: struct {
-	dirty: ^Dirty_Set,
-	parts: ^Part_Set,
-	all:   bool,
-	idx:   int,
+	dirty:  ^Dirty_Set,
+	parts:  ^Part_Set,
+	is_all: bool,
+	idx:    int,
 }
 
 // >------------------------------------------------------------------ Dirty_Set
@@ -109,19 +109,19 @@ Asserts:
 */
 dirty_set_mark :: proc(set: ^Dirty_Set, thing: Thing, limit := max(int)) {
 	assert_thing(set, thing)
-	if set.all do return
+	if set.is_all do return
 
 	word, bit := locate_bit(thing.idx)
 	if set.bits[word] & bit != 0 do return
 
 	set.bits[word] |= bit
 	append(&set.things, thing)
-	if len(set.things) >= limit do set.all = true
+	if len(set.things) >= limit do set.is_all = true
 }
 
 /* Marks every thing dirty, without listing them. */
 dirty_set_mark_all :: proc(set: ^Dirty_Set) {
-	set.all = true
+	set.is_all = true
 }
 
 /*
@@ -133,7 +133,7 @@ Asserts:
 */
 dirty_set_has :: proc(set: ^Dirty_Set, thing: Thing) -> bool {
 	assert_thing(set, thing)
-	if set.all do return true
+	if set.is_all do return true
 
 	word, bit := locate_bit(thing.idx)
 	return set.bits[word] & bit != 0
@@ -144,12 +144,12 @@ Checks whether anything is marked: some thing is listed, or the whole set is. Th
 can be dead or have lost the part since.
 */
 dirty_set_has_any :: proc(set: ^Dirty_Set) -> bool {
-	return set.all || len(set.things) > 0
+	return set.is_all || len(set.things) > 0
 }
 
 /* Checks whether every thing counts as dirty. */
 dirty_set_is_all :: proc(set: ^Dirty_Set) -> bool {
-	return set.all
+	return set.is_all
 }
 
 /*
@@ -168,7 +168,7 @@ dirty_set_remove :: proc(set: ^Dirty_Set, thing: Thing) {
 
 /*
 Gets the listed things in the order they were first marked. It can hold dead things and things
-that lost the part since; with `all` set it is incomplete.
+that lost the part since; with `is_all` set it is incomplete.
 
 The slice is valid until the next mark or clear.
 */
@@ -184,7 +184,7 @@ dirty_set_clear :: proc(set: ^Dirty_Set) {
 	}
 
 	clear(&set.things)
-	set.all = false
+	set.is_all = false
 }
 
 // >----------------------------------------------------------------- Dirty_Pool
@@ -312,8 +312,8 @@ dirty_pool_remove_all :: proc(pool: ^Dirty_Pool($K), thing: Thing) {
 Makes an iterator over the dirty things of `dirty`, filtered by `parts`: the part set of the same
 kind. Whether it walks the list or every part is decided now.
 */
-dirty_iter_make :: proc(dirty: ^Dirty_Set, parts: ^Part_Set) -> Dirty_Iter {
-	return Dirty_Iter{dirty = dirty, parts = parts, all = dirty.all}
+dirty_set_iter_things :: proc(dirty: ^Dirty_Set, parts: ^Part_Set) -> Dirty_Iter {
+	return Dirty_Iter{dirty = dirty, parts = parts, is_all = dirty.is_all}
 }
 
 /*
@@ -324,7 +324,7 @@ loop over a part set.
 Returns the next dirty thing and true, or false once every one was returned.
 */
 dirty_iter :: proc(it: ^Dirty_Iter) -> (Thing, bool) {
-	if it.all {
+	if it.is_all {
 		things := part_set_get_things(it.parts)
 		if it.idx >= len(things) do return THING_NIL, false
 

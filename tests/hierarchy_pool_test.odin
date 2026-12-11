@@ -76,9 +76,9 @@ hierarchy_pool_remove_all_leaves_every_set :: proc(t: ^testing.T) {
 
 	ecs.hierarchy_pool_remove_all(&pool, b)
 
-	testing.expect(t, !ecs.hierarchy_set_contains(transform, b))
-	testing.expect(t, !ecs.hierarchy_set_contains(inside, b))
-	testing.expect(t, !ecs.hierarchy_set_contains(inside, a))
+	testing.expect(t, !ecs.hierarchy_set_has(transform, b))
+	testing.expect(t, !ecs.hierarchy_set_has(inside, b))
+	testing.expect(t, !ecs.hierarchy_set_has(inside, a))
 	testing.expect_value(t, ecs.hierarchy_set_count_things(transform), 0)
 	testing.expect_value(t, ecs.hierarchy_set_count_things(inside), 0)
 }

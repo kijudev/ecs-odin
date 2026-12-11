@@ -46,7 +46,7 @@ hierarchy_expect_order :: proc(
 	idxs: []ecs.Thing_Idx,
 	loc := #caller_location,
 ) {
-	order := ecs.hierarchy_set_order(set)
+	order := ecs.hierarchy_set_get_order(set)
 	if !testing.expect_value(t, len(order), len(idxs), loc) do return
 
 	for thing, i in order do testing.expect_value(t, thing.idx, idxs[i], loc)
@@ -134,8 +134,8 @@ hierarchy_set_reset_empties_set :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 0)
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
-	testing.expect_value(t, len(ecs.hierarchy_set_order(&set)), 0)
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(1)))
+	testing.expect_value(t, len(ecs.hierarchy_set_get_order(&set)), 0)
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(1)))
 	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(1)) == nil)
 	hierarchy_expect_roots(t, &set, {})
 
@@ -158,18 +158,18 @@ hierarchy_set_attach_links_things :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 7)
 	testing.expect(t, ecs.hierarchy_set_is_dirty(&set))
-	for idx in 1 ..= 7 do testing.expect(t, ecs.hierarchy_set_contains(&set, h(ecs.Thing_Idx(idx))))
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(8)))
+	for idx in 1 ..= 7 do testing.expect(t, ecs.hierarchy_set_has(&set, h(ecs.Thing_Idx(idx))))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(8)))
 
-	testing.expect_value(t, ecs.hierarchy_set_parent(&set, h(1)), ecs.THING_NIL)
-	testing.expect_value(t, ecs.hierarchy_set_parent(&set, h(2)), h(1))
-	testing.expect_value(t, ecs.hierarchy_set_parent(&set, h(5)), h(2))
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(1)), h(2))
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(3)), ecs.THING_NIL)
-	testing.expect_value(t, ecs.hierarchy_set_next_sibling(&set, h(2)), h(3))
-	testing.expect_value(t, ecs.hierarchy_set_next_sibling(&set, h(3)), ecs.THING_NIL)
-	testing.expect_value(t, ecs.hierarchy_set_next_sibling(&set, h(1)), h(6))
-	testing.expect_value(t, ecs.hierarchy_set_next_sibling(&set, h(6)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, h(1)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, h(2)), h(1))
+	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, h(5)), h(2))
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(1)), h(2))
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(3)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_next_sibling(&set, h(2)), h(3))
+	testing.expect_value(t, ecs.hierarchy_set_get_next_sibling(&set, h(3)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_next_sibling(&set, h(1)), h(6))
+	testing.expect_value(t, ecs.hierarchy_set_get_next_sibling(&set, h(6)), ecs.THING_NIL)
 
 	hierarchy_expect_roots(t, &set, {1, 6})
 	hierarchy_expect_children(t, &set, h(1), {2, 3})
@@ -223,7 +223,7 @@ hierarchy_set_attach_prunes_old_root_parent :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_rebuild(&set)
 
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 6)
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(6)))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(6)))
 	hierarchy_expect_roots(t, &set, {1})
 	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3, 7})
 }
@@ -261,20 +261,20 @@ hierarchy_set_detach_unlinks_any_sibling :: proc(t: ^testing.T) {
 
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(2)))
 	hierarchy_expect_children(t, &set, h(1), {4, 5})
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(1)), h(4))
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(1)), h(4))
 
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(5)))
 	hierarchy_expect_children(t, &set, h(1), {4})
-	testing.expect_value(t, ecs.hierarchy_set_next_sibling(&set, h(4)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_next_sibling(&set, h(4)), ecs.THING_NIL)
 
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(4)))
 	hierarchy_expect_children(t, &set, h(1), {})
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(1)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(1)), ecs.THING_NIL)
 
 	// Detached leaves drop out, and so does 1 once it has no children left.
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 0)
 	hierarchy_expect_roots(t, &set, {})
-	for idx in 1 ..= 5 do testing.expect(t, !ecs.hierarchy_set_contains(&set, h(ecs.Thing_Idx(idx))))
+	for idx in 1 ..= 5 do testing.expect(t, !ecs.hierarchy_set_has(&set, h(ecs.Thing_Idx(idx))))
 }
 
 @(test)
@@ -289,14 +289,14 @@ hierarchy_set_detach_last_child_prunes_root :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(7)))
 
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 5)
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(6)))
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(7)))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(6)))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(7)))
 	hierarchy_expect_roots(t, &set, {1})
 
 	// An inner parent left without children stays, it still has a parent.
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(4)))
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(5)))
-	testing.expect(t, ecs.hierarchy_set_contains(&set, h(2)))
+	testing.expect(t, ecs.hierarchy_set_has(&set, h(2)))
 	hierarchy_expect_children(t, &set, h(1), {2, 3})
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 3)
 }
@@ -350,10 +350,10 @@ hierarchy_set_remove_makes_children_roots :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_rebuild(&set)
 
 	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 6)
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(2)))
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(5)))
-	testing.expect_value(t, ecs.hierarchy_set_parent(&set, h(2)), ecs.THING_NIL)
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(2)), ecs.THING_NIL)
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(2)))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, h(5)))
+	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, h(2)), ecs.THING_NIL)
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(2)), ecs.THING_NIL)
 	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(2)) == nil)
 
 	// 4 still has a child, so it becomes a root. 5 has none, so it drops out.
@@ -381,7 +381,7 @@ hierarchy_set_remove_root_and_leaf :: proc(t: ^testing.T) {
 	hierarchy_expect_roots(t, &set, {2})
 	hierarchy_expect_order(t, &set, {2, 4, 5})
 	for idx in ([]ecs.Thing_Idx{1, 3, 6, 7}) {
-		testing.expect(t, !ecs.hierarchy_set_contains(&set, h(idx)))
+		testing.expect(t, !ecs.hierarchy_set_has(&set, h(idx)))
 	}
 }
 
@@ -523,17 +523,17 @@ hierarchy_set_order_keeps_gens :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_attach(&set, child, parent)
 	ecs.hierarchy_set_rebuild(&set)
 
-	order := ecs.hierarchy_set_order(&set)
+	order := ecs.hierarchy_set_get_order(&set)
 	if testing.expect_value(t, len(order), 2) {
 		testing.expect_value(t, order[0], parent)
 		testing.expect_value(t, order[1], child)
 	}
-	testing.expect_value(t, ecs.hierarchy_set_parent(&set, child), parent)
-	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, parent), child)
+	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, child), parent)
+	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, parent), child)
 
 	// The same idx with another gen isn't the thing in the hierarchy.
 	stale := ecs.thing_make(2, 0)
-	testing.expect(t, !ecs.hierarchy_set_contains(&set, stale))
+	testing.expect(t, !ecs.hierarchy_set_has(&set, stale))
 	testing.expect(t, ecs.hierarchy_set_subtree(&set, stale) == nil)
 	testing.expect(t, !ecs.hierarchy_set_is_ancestor(&set, parent, stale))
 }
@@ -669,7 +669,7 @@ hierarchy_set_thing_out_of_range_asserts :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_init(&set, ecs.HIERARCHY_SET_MIN_CAPACITY, allocator)
 
 	testing.expect_assert_message(t, "Hierarchy thing idx 64 is out of range, the capacity is 64.")
-	ecs.hierarchy_set_parent(&set, hierarchy_thing(64))
+	ecs.hierarchy_set_get_parent(&set, hierarchy_thing(64))
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -724,6 +724,6 @@ hierarchy_set_order_asserts_when_dirty :: proc(t: ^testing.T) {
 		t,
 		"Hierarchy changed since the last rebuild, rebuild it before reading its order.",
 	)
-	_ = ecs.hierarchy_set_order(&set)
+	_ = ecs.hierarchy_set_get_order(&set)
 	testing.fail_now(t, "The call did not assert.")
 }
