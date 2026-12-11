@@ -132,7 +132,7 @@ hierarchy_set_reset_empties_set :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_rebuild(&set)
 	ecs.hierarchy_set_reset(&set)
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 0)
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
 	testing.expect_value(t, len(ecs.hierarchy_set_order(&set)), 0)
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(1)))
@@ -156,7 +156,7 @@ hierarchy_set_attach_links_things :: proc(t: ^testing.T) {
 	h := hierarchy_thing
 	hierarchy_build(&set)
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 7)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 7)
 	testing.expect(t, ecs.hierarchy_set_is_dirty(&set))
 	for idx in 1 ..= 7 do testing.expect(t, ecs.hierarchy_set_contains(&set, h(ecs.Thing_Idx(idx))))
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(8)))
@@ -188,7 +188,7 @@ hierarchy_set_attach_moves_subtree :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_attach(&set, h(2), h(7))
 	ecs.hierarchy_set_rebuild(&set)
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 7)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 7)
 	hierarchy_expect_children(t, &set, h(1), {3})
 	hierarchy_expect_children(t, &set, h(7), {2})
 	hierarchy_expect_order(t, &set, {1, 3, 6, 7, 2, 4, 5})
@@ -222,7 +222,7 @@ hierarchy_set_attach_prunes_old_root_parent :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_attach(&set, h(7), h(3))
 	ecs.hierarchy_set_rebuild(&set)
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 6)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 6)
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(6)))
 	hierarchy_expect_roots(t, &set, {1})
 	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3, 7})
@@ -272,7 +272,7 @@ hierarchy_set_detach_unlinks_any_sibling :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.hierarchy_set_first_child(&set, h(1)), ecs.THING_NIL)
 
 	// Detached leaves drop out, and so does 1 once it has no children left.
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 0)
 	hierarchy_expect_roots(t, &set, {})
 	for idx in 1 ..= 5 do testing.expect(t, !ecs.hierarchy_set_contains(&set, h(ecs.Thing_Idx(idx))))
 }
@@ -288,7 +288,7 @@ hierarchy_set_detach_last_child_prunes_root :: proc(t: ^testing.T) {
 
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(7)))
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 5)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 5)
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(6)))
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(7)))
 	hierarchy_expect_roots(t, &set, {1})
@@ -298,7 +298,7 @@ hierarchy_set_detach_last_child_prunes_root :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.hierarchy_set_detach(&set, h(5)))
 	testing.expect(t, ecs.hierarchy_set_contains(&set, h(2)))
 	hierarchy_expect_children(t, &set, h(1), {2, 3})
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 3)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 3)
 }
 
 @(test)
@@ -349,7 +349,7 @@ hierarchy_set_remove_makes_children_roots :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.hierarchy_set_remove(&set, h(2)))
 	ecs.hierarchy_set_rebuild(&set)
 
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 6)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 6)
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(2)))
 	testing.expect(t, !ecs.hierarchy_set_contains(&set, h(5)))
 	testing.expect_value(t, ecs.hierarchy_set_parent(&set, h(2)), ecs.THING_NIL)
@@ -377,7 +377,7 @@ hierarchy_set_remove_root_and_leaf :: proc(t: ^testing.T) {
 	ecs.hierarchy_set_rebuild(&set)
 
 	// 3 is left without a parent or children, and 6 without children.
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 3)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 3)
 	hierarchy_expect_roots(t, &set, {2})
 	hierarchy_expect_order(t, &set, {2, 4, 5})
 	for idx in ([]ecs.Thing_Idx{1, 3, 6, 7}) {
@@ -397,7 +397,7 @@ hierarchy_set_remove_missing_returns_false :: proc(t: ^testing.T) {
 
 	testing.expect(t, !ecs.hierarchy_set_remove(&set, h(9)))
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
-	testing.expect_value(t, ecs.hierarchy_set_count(&set), 7)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(&set), 7)
 }
 
 // >------------------------------------------------------------------ Link Walks

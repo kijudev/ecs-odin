@@ -282,7 +282,7 @@ recording_needs_only_the_commands_stash :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, system_log_count(41), 1)
 	cmds := ecs.write_stash(&world, .Cmds, Commands)
-	testing.expect_value(t, ecs.commands_count(cmds), 8)
+	testing.expect_value(t, ecs.commands_count_cmds(cmds), 8)
 
 	apply_cmds(&world, cmds)
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)

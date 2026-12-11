@@ -134,7 +134,7 @@ hierarchy_set_reset :: proc(set: ^Hierarchy_Set) {
 }
 
 /* Counts the things in the hierarchy. */
-hierarchy_set_count :: proc(set: ^Hierarchy_Set) -> int {
+hierarchy_set_count_things :: proc(set: ^Hierarchy_Set) -> int {
 	return set.count
 }
 

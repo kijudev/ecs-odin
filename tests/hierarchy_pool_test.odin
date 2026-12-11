@@ -52,8 +52,8 @@ hierarchy_pool_reset_keeps_registrations :: proc(t: ^testing.T) {
 
 	testing.expect(t, ecs.hierarchy_pool_is_registered(&pool, .Transform))
 	testing.expect(t, ecs.hierarchy_pool_is_registered(&pool, .Inside))
-	testing.expect_value(t, ecs.hierarchy_set_count(transform), 0)
-	testing.expect_value(t, ecs.hierarchy_set_count(inside), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(transform), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(inside), 0)
 }
 
 // >----------------------------------------------------------------- Remove All
@@ -79,8 +79,8 @@ hierarchy_pool_remove_all_leaves_every_set :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.hierarchy_set_contains(transform, b))
 	testing.expect(t, !ecs.hierarchy_set_contains(inside, b))
 	testing.expect(t, !ecs.hierarchy_set_contains(inside, a))
-	testing.expect_value(t, ecs.hierarchy_set_count(transform), 0)
-	testing.expect_value(t, ecs.hierarchy_set_count(inside), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(transform), 0)
+	testing.expect_value(t, ecs.hierarchy_set_count_things(inside), 0)
 }
 
 // >-------------------------------------------------------------------- Asserts

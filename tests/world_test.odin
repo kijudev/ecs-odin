@@ -409,14 +409,14 @@ later_waits_for_apply :: proc(t: ^testing.T) {
 	ecs.commands_set_zero(&cmds, thing, .Tag)
 	ecs.commands_kill(&cmds, doomed)
 
-	testing.expect_value(t, ecs.commands_count(&cmds), 3)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Position))
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Tag))
 	testing.expect(t, ecs.world_is_alive(&world, doomed))
 
 	apply_cmds(&world, &cmds)
 
-	testing.expect_value(t, ecs.commands_count(&cmds), 0)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 0)
 	expect_part(t, &world, thing, .Position, Position{1, 2})
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 	testing.expect(t, !ecs.world_is_alive(&world, doomed))
@@ -543,7 +543,7 @@ set_later_skips_dead_stale_and_nil_things :: proc(t: ^testing.T) {
 
 	// THING_NIL is never recorded.
 	ecs.set(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
-	testing.expect_value(t, ecs.commands_count(&cmds), 3)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 
 	apply_cmds(&world, &cmds)
 
@@ -603,7 +603,7 @@ later_skips_stale_and_nil_things :: proc(t: ^testing.T) {
 	// THING_NIL is never recorded.
 	ecs.set(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
 	ecs.commands_kill(&cmds, ecs.THING_NIL)
-	testing.expect_value(t, ecs.commands_count(&cmds), 3)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 
 	apply_cmds(&world, &cmds)
 
@@ -634,7 +634,7 @@ apply_runs_and_keeps_commands :: proc(t: ^testing.T) {
 	expect_part(t, &world, a, .Position, Position{1, 2})
 	expect_part(t, &world, a, .Velocity, Velocity{})
 	testing.expect(t, !ecs.world_has_part(&world, b, .Tag))
-	testing.expect_value(t, ecs.commands_count(&cmds), 3)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 }
 
 @(test)
@@ -791,11 +791,11 @@ run_leaves_cmds_for_apply :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(system_log), 2)
 	testing.expect_value(t, system_log_count(10), 1)
 	testing.expect_value(t, system_log_count(12), 1)
-	testing.expect_value(t, ecs.commands_count(cmds), 1)
+	testing.expect_value(t, ecs.commands_count_cmds(cmds), 1)
 	testing.expect(t, !ecs.world_has_part(&world, system_target, .Tag))
 
 	apply_cmds(&world, cmds)
-	testing.expect_value(t, ecs.commands_count(cmds), 0)
+	testing.expect_value(t, ecs.commands_count_cmds(cmds), 0)
 	testing.expect(t, ecs.world_has_part(&world, system_target, .Tag))
 }
 
@@ -822,7 +822,7 @@ exclusive_flush_applies_mid_run :: proc(t: ^testing.T) {
 		testing.expect_value(t, system_log[1], 11)
 		testing.expect_value(t, system_log[2], 10)
 	}
-	testing.expect_value(t, ecs.commands_count(ecs.write_stash(&world, .Cmds, Commands)), 1)
+	testing.expect_value(t, ecs.commands_count_cmds(ecs.write_stash(&world, .Cmds, Commands)), 1)
 }
 
 @(test)
@@ -1098,7 +1098,7 @@ hierarchy_later_cmds_wait_for_apply :: proc(t: ^testing.T) {
 	ecs.detach(&cmds, .Transform, ecs.THING_NIL)
 	ecs.kill_tree(&cmds, .Transform, ecs.THING_NIL)
 
-	testing.expect_value(t, ecs.commands_count(&cmds), 4)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 4)
 	testing.expect_value(t, ecs.get_parent(&world, .Transform, b), ecs.THING_NIL)
 
 	apply_cmds(&world, &cmds)
@@ -1356,7 +1356,7 @@ systems_reach_the_hierarchy_through_stuff :: proc(t: ^testing.T) {
 	}
 
 	// The recorded attach, detach and kill_tree only land on apply.
-	testing.expect_value(t, ecs.commands_count(cmds), 3)
+	testing.expect_value(t, ecs.commands_count_cmds(cmds), 3)
 	apply_cmds(&world, cmds)
 	testing.expect(t, !ecs.is_alive(&world, c))
 	testing.expect_value(t, ecs.get_parent(&world, .Transform, b), ecs.THING_NIL)

@@ -137,7 +137,7 @@ commands_reset :: proc(commands: ^Commands($K)) {
 }
 
 /* Counts the recorded commands. */
-commands_count :: proc(commands: ^Commands($K)) -> int {
+commands_count_cmds :: proc(commands: ^Commands($K)) -> int {
 	return len(commands.cmds)
 }
 

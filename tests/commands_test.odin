@@ -174,7 +174,7 @@ commands_skips_nil_things :: proc(t: ^testing.T) {
 	ecs.attach(&cmds, .Transform, a, ecs.THING_NIL)
 	ecs.detach(&cmds, .Transform, ecs.THING_NIL)
 
-	testing.expect_value(t, ecs.commands_count(&cmds), 0)
+	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 0)
 	testing.expect_value(t, len(cmds.parts), 0)
 }
 
