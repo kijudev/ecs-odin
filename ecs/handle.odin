@@ -31,6 +31,7 @@ Handle_Pool :: struct($T: typeid) {
 	free:       []Handle_Idx,
 	slots_next: int,
 	free_count: int,
+	held_count: int,
 	allocator:  mem.Allocator,
 }
 
@@ -40,10 +41,14 @@ Handle_Iter :: struct($T: typeid) {
 	idx:  int,
 }
 
-/* The current `gen` of a slot and whether a handle to it is alive. */
+/*
+The current `gen` of a slot and whether a handle to it is alive. A held slot is dead but kept off
+the free stack, so its handle can be revived, see handle_pool_hold.
+*/
 Handle_Slot :: bit_field u16 {
 	gen:      Handle_Gen | HANDLE_GEN_BITS,
 	is_alive: bool       | 1,
+	is_held:  bool       | 1,
 }
 
 // >--------------------------------------------------------------------- Handle
@@ -116,12 +121,13 @@ handle_pool_reset :: proc(pool: ^Handle_Pool($T)) {
 	mem.zero_slice(pool.slots)
 	mem.zero_slice(pool.free)
 	pool.free_count = 0
+	pool.held_count = 0
 	pool.slots_next = 1
 }
 
 /* Counts the handles that are alive. */
 handle_pool_count_alive :: proc(pool: ^Handle_Pool($T)) -> int {
-	return pool.slots_next - 1 - pool.free_count
+	return pool.slots_next - 1 - pool.free_count - pool.held_count
 }
 
 /*
@@ -192,6 +198,70 @@ slot on the free stack twice.
 handle_pool_kill_unchecked :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) {
 	slot := &pool.slots[handle.idx]
 	slot.is_alive = false
+	pool.free[pool.free_count] = handle.idx
+	pool.free_count += 1
+}
+
+/*
+Kills the handle but holds its slot: it stays off the free stack and keeps its `gen`, so the same
+handle can come back with `handle_pool_revive`. A held slot takes up capacity until
+`handle_pool_release`.
+
+Returns false if the handle is already dead.
+*/
+handle_pool_hold :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) -> bool {
+	if !handle_pool_is_alive(pool, handle) do return false
+
+	slot := &pool.slots[handle.idx]
+	slot.is_alive = false
+	slot.is_held = true
+	pool.held_count += 1
+	return true
+}
+
+/*
+Checks whether the handle is held, see handle_pool_hold.
+
+Returns false for the nil handle, a stale handle and an `idx` out of range.
+*/
+handle_pool_is_held :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) -> bool {
+	if (int(handle.idx) >= len(pool.slots)) do return false
+
+	slot := pool.slots[handle.idx]
+	return slot.is_held && slot.gen == handle.gen
+}
+
+/* Counts the held slots, see handle_pool_hold. */
+handle_pool_count_held :: proc(pool: ^Handle_Pool($T)) -> int {
+	return pool.held_count
+}
+
+/*
+Brings a held handle back to life, with the same `gen`.
+
+Asserts:
+- `handle` is held.
+*/
+handle_pool_revive :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) {
+	assert(handle_pool_is_held(pool, handle), "Only a held handle can be revived.")
+
+	slot := &pool.slots[handle.idx]
+	slot.is_alive = true
+	slot.is_held = false
+	pool.held_count -= 1
+}
+
+/*
+Lets go of a held handle, freeing its slot for reuse as if it had been killed.
+
+Asserts:
+- `handle` is held.
+*/
+handle_pool_release :: proc(pool: ^Handle_Pool($T), handle: Handle(T)) {
+	assert(handle_pool_is_held(pool, handle), "Only a held handle can be released.")
+
+	pool.slots[handle.idx].is_held = false
+	pool.held_count -= 1
 	pool.free[pool.free_count] = handle.idx
 	pool.free_count += 1
 }

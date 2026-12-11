@@ -61,6 +61,21 @@ thing_pool_kill :: handle_pool_kill
 /* See handle_pool_kill_unchecked. */
 thing_pool_kill_unchecked :: handle_pool_kill_unchecked
 
+/* See handle_pool_hold. */
+thing_pool_hold :: handle_pool_hold
+
+/* See handle_pool_is_held. */
+thing_pool_is_held :: handle_pool_is_held
+
+/* See handle_pool_count_held. */
+thing_pool_count_held :: handle_pool_count_held
+
+/* See handle_pool_revive. */
+thing_pool_revive :: handle_pool_revive
+
+/* See handle_pool_release. */
+thing_pool_release :: handle_pool_release
+
 /* See handle_pool_iter_alive. */
 thing_pool_iter_alive :: handle_pool_iter_alive
 

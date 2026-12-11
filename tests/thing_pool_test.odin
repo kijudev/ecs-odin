@@ -196,6 +196,127 @@ thing_pool_gen_wraps_around_after_max_gen_reuses :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.thing_pool_is_alive(&pool, first))
 }
 
+// >----------------------------------------------------------------------- Hold
+
+@(test)
+thing_pool_hold_keeps_slot_off_free_stack :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	testing.expect(t, ecs.thing_pool_hold(&pool, a))
+	b := ecs.thing_pool_spawn(&pool)
+
+	testing.expect(t, b.idx != a.idx)
+	testing.expect(t, !ecs.thing_pool_is_alive(&pool, a))
+	testing.expect(t, ecs.thing_pool_is_held(&pool, a))
+	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 1)
+	testing.expect_value(t, ecs.thing_pool_count_held(&pool), 1)
+	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 0)
+}
+
+@(test)
+thing_pool_hold_rejects_dead_and_held_things :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	b := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_kill(&pool, a)
+	ecs.thing_pool_hold(&pool, b)
+
+	testing.expect(t, !ecs.thing_pool_hold(&pool, a))
+	testing.expect(t, !ecs.thing_pool_hold(&pool, b))
+	testing.expect(t, !ecs.thing_pool_kill(&pool, b))
+	testing.expect(t, !ecs.thing_pool_is_held(&pool, a))
+	testing.expect(t, !ecs.thing_pool_is_held(&pool, ecs.THING_NIL))
+	testing.expect_value(t, ecs.thing_pool_count_held(&pool), 1)
+	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 1)
+}
+
+@(test)
+thing_pool_revive_restores_same_thing_after_unrelated_churn :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_hold(&pool, a)
+
+	// Spawns and kills that know nothing about the hold.
+	x := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_kill(&pool, x)
+	y := ecs.thing_pool_spawn(&pool)
+	z := ecs.thing_pool_spawn(&pool)
+
+	testing.expect(t, y.idx != a.idx && z.idx != a.idx)
+
+	ecs.thing_pool_revive(&pool, a)
+
+	testing.expect(t, ecs.thing_pool_is_alive(&pool, a))
+	testing.expect(t, !ecs.thing_pool_is_held(&pool, a))
+	testing.expect(t, ecs.thing_pool_is_alive(&pool, y))
+	testing.expect(t, ecs.thing_pool_is_alive(&pool, z))
+	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 3)
+	testing.expect_value(t, ecs.thing_pool_count_held(&pool), 0)
+}
+
+@(test)
+thing_pool_release_frees_slot_with_new_gen :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_hold(&pool, a)
+	ecs.thing_pool_release(&pool, a)
+
+	testing.expect(t, !ecs.thing_pool_is_held(&pool, a))
+	testing.expect_value(t, ecs.thing_pool_count_held(&pool), 0)
+	testing.expect_value(t, ecs.thing_pool_count_free(&pool), 1)
+
+	b := ecs.thing_pool_spawn(&pool)
+	testing.expect_value(t, b.idx, a.idx)
+	testing.expect(t, b.gen != a.gen)
+	testing.expect(t, !ecs.thing_pool_is_alive(&pool, a))
+}
+
+@(test)
+thing_pool_reset_drops_held_things :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_hold(&pool, a)
+	ecs.thing_pool_reset(&pool)
+
+	testing.expect(t, !ecs.thing_pool_is_held(&pool, a))
+	testing.expect_value(t, ecs.thing_pool_count_held(&pool), 0)
+	testing.expect_value(t, ecs.thing_pool_count_alive(&pool), 0)
+}
+
+@(test)
+thing_pool_iter_alive_skips_held :: proc(t: ^testing.T) {
+	pool: ecs.Thing_Pool
+	ecs.thing_pool_init(&pool, ecs.THING_POOL_MIN_CAPACITY)
+	defer ecs.thing_pool_destroy(&pool)
+
+	a := ecs.thing_pool_spawn(&pool)
+	b := ecs.thing_pool_spawn(&pool)
+	ecs.thing_pool_hold(&pool, a)
+
+	visited: [dynamic]ecs.Thing
+	defer delete(visited)
+	it := ecs.thing_pool_iter_alive(&pool)
+	for thing in ecs.thing_pool_iter(&it) do append(&visited, thing)
+
+	testing.expect_value(t, len(visited), 1)
+	if len(visited) == 1 do testing.expect_value(t, visited[0], b)
+}
+
 // >----------------------------------------------------------------------- Iter
 
 @(test)

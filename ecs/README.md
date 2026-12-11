@@ -38,6 +38,11 @@ a bunch of handles are allocated close to one another.
 is exactly that many generations stale becomes valid again. This is the trade-off for
 packing a handle into a `u32`.
 
+A slot can also be **held**: `hold` kills the handle but keeps the slot off the free stack with
+its `gen` unchanged, so `revive` brings back the exact same handle. `release` pushes it onto
+the free stack like a normal kill. This is for undo: things referenced by a history stay
+revivable no matter what spawns and kills happen in between. Held slots count against capacity.
+
 # Things
 
 `Thing` is an opaque handle type: `Handle(Thing_Tag)`, a `u32` with a 20-bit `idx` and a 12-bit `gen` counter.
