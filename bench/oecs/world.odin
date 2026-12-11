@@ -56,12 +56,12 @@ spawn :: proc(w: ^World, n: int, $parts: bit_set[Kind]) {
 
 	for &t in things {
 		t = ecs.spawn(w)
-		when .A in parts do ecs.set_now(w, t, .A, PART)
-		when .B in parts do ecs.set_now(w, t, .B, PART)
-		when .C in parts do ecs.set_now(w, t, .C, PART)
-		when .D in parts do ecs.set_now(w, t, .D, PART)
-		when .Local in parts do ecs.set_now(w, t, .Local, LOCAL)
-		when .Global in parts do ecs.set_now(w, t, .Global, Vec2{})
+		when .A in parts do ecs.add_now(w, t, .A, PART)
+		when .B in parts do ecs.add_now(w, t, .B, PART)
+		when .C in parts do ecs.add_now(w, t, .C, PART)
+		when .D in parts do ecs.add_now(w, t, .D, PART)
+		when .Local in parts do ecs.add_now(w, t, .Local, LOCAL)
+		when .Global in parts do ecs.add_now(w, t, .Global, Vec2{})
 	}
 }
 
@@ -73,7 +73,7 @@ make_full :: proc(w: ^World, n: int) {
 make_sparse :: proc(w: ^World, n, permille: int) {
 	make_world(w, n)
 	spawn(w, n, {.A})
-	for i in 0 ..< n do if is_sparse(i, permille) do ecs.set_now(w, things[i], .B, PART)
+	for i in 0 ..< n do if is_sparse(i, permille) do ecs.add_now(w, things[i], .B, PART)
 }
 
 make_fragmented :: proc(w: ^World, n: int) {
@@ -81,10 +81,10 @@ make_fragmented :: proc(w: ^World, n: int) {
 	spawn(w, n, {})
 	for t, i in things {
 		bits := i % 16
-		if bits & 1 != 0 do ecs.set_now(w, t, .A, PART)
-		if bits & 2 != 0 do ecs.set_now(w, t, .B, PART)
-		if bits & 4 != 0 do ecs.set_now(w, t, .C, PART)
-		if bits & 8 != 0 do ecs.set_now(w, t, .D, PART)
+		if bits & 1 != 0 do ecs.add_now(w, t, .A, PART)
+		if bits & 2 != 0 do ecs.add_now(w, t, .B, PART)
+		if bits & 4 != 0 do ecs.add_now(w, t, .C, PART)
+		if bits & 8 != 0 do ecs.add_now(w, t, .D, PART)
 		if bits == 0 do ecs.add_now(w, t, .Tag)
 	}
 }

@@ -53,7 +53,7 @@ capacity. See [Handles](#handles) for the pool design.
 - `get_part_kinds` returns the thing's archetype, `{}` for a dead or stale thing.
 - `get_hierarchy_kinds` checks each registered hierarchy for the thing, nothing is stored per
   thing. A thing is in a hierarchy while it has a parent or a child.
-- A restricted stuff masks both to its declared kinds, matching what `has` could ask.
+- A restricted stuff masks both to its declared kinds, matching what `has_part` could ask.
 
 # Parts
 
@@ -86,7 +86,7 @@ Every call asserts that the kind is registered, and the typed ones that the type
 `Part_Set`. The asserts are also available on their own as `part_pool_assert_registered` and
 `part_pool_assert_type`, and vanish entirely with `-disable-assert`.
 
-Parts are set with the untyped `part_pool_set_raw` (`nil` zeroes the part); the typed `set_now`
+Parts are set with the untyped `part_pool_set_raw` (`nil` zeroes the part); the typed `add_now`
 lives on the world, which checks the type first. There are no proc groups. To remove every part of
 a thing, the world walks its archetype and calls `part_pool_remove_unchecked` on each kind.
 
@@ -180,8 +180,8 @@ parts. It has two layers:
   `dynamic_allocator` to the most things marked between clears and keeps that memory. Every set bit
   has its thing in the list, so clearing walks the list, not every bit.
 
-`all` marks the whole set without listing anyone. `write_parts` sets it, since it hands out every
-part at once, and so does a mark that makes the list as long as the kind's part count: walking
+`all` marks the whole set without listing anyone. `dirty(w, kind)` sets it, and so does a mark
+that makes the list as long as the kind's part count: walking
 that list is no cheaper than walking every part. Stale entries count towards that length, so this
 can over-mark, never miss.
 
@@ -193,26 +193,23 @@ set's own `things` instead. Things marked while iterating are visited too, the i
 list by index.
 
 `Dirty_Pool($K)` keeps one set per kind registered with `world_register_dirty`, a part or a stash.
-Writes mark automatically: `set_now`, `add_now`, `write_part` (query variants too) and the applied
-`set_later`/`add_later`/`write_later`. That means "write access was requested", not "the value changed", and the
-mark happens when the pointer is handed out: writing through a pointer kept from earlier marks
-nothing. `mark_dirty` covers anything else. Reading (`is_dirty`, `iter_dirty`) needs the kind in
-`reads` and marking needs it in `writes`, like the part itself, so systems need no extra
-declarations. Clearing is world-only, with `world_clear_dirty` or `world_clear_dirties` at a sync point.
-Untracked kinds cost one bit test per write.
+Who marks depends on who writes:
 
-Stashes can be tracked too, with the same `world_register_dirty`. A stash is one value, so it is one flag:
-`write_stash` sets it, `is_dirty(w, .Time)` and `mark_dirty(w, .Time)` take no thing, and the clears
-cover it. The flags are a `[K]bool` in the pool rather than a `bit_set[K]`, so systems writing
-different stashes never write the same memory once they run in parallel.
+- **The world**, when it writes the value itself: `add_now`, `set_now` and the applied
+  `add_later`/`set_later`.
+- **You**, when you write through a pointer from `write_part`, `write_parts` or `write_stash`:
+  call `dirty(w, thing, kind)`, `dirty(&query, kind)` for the current thing, or `dirty(w, kind)`
+  for the whole kind. Only what you mark counts, so a system can skip writes that changed nothing.
 
-Two escape hatches skip the marking, for systems that decide themselves what changed:
+Reading (`is_dirty`, `iter_dirty`) needs the kind in `reads` and `dirty` needs it in `writes`,
+like the part itself, so systems need no extra declarations. `dirty` asserts on an untracked kind;
+the world's own writes skip it with one bit test. Clearing is world-only, with `world_clear_dirty`
+or `world_clear_dirties` at a sync point.
 
-- `write_part_unmarked`, `write_parts_unmarked` and `write_stash_unmarked` still check the system's
-  access.
-- `write_part_unchecked`, `write_parts_unchecked` and `write_stash_unchecked` don't check it
-  either. An undeclared write is invisible to the scheduler, so prefer declaring the kind or
-  `schedule_exclusive`.
+Stashes can be tracked too, with the same `world_register_dirty`. A stash is one value, so it is
+one flag: `dirty(w, .Time)` sets it, `is_dirty(w, .Time)` reads it, and the clears cover it. The
+flags are a `[K]bool` in the pool rather than a `bit_set[K]`, so systems marking different stashes
+never write the same memory once they run in parallel.
 
 Limits to keep in mind:
 
@@ -222,12 +219,12 @@ Limits to keep in mind:
 
 # Commands
 
-`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set`,
-`Cmd_Add`, `Cmd_Write`, `Cmd_Remove`, `Cmd_Attach`, `Cmd_Detach`, `Cmd_Kill_Tree`) in record order. It only
+`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Add`,
+`Cmd_Set`, `Cmd_Remove`, `Cmd_Attach`, `Cmd_Detach`, `Cmd_Kill_Tree`) in record order. It only
 stores commands; applying them is up to the caller.
 
-Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Set`
-and `Cmd_Write` keep the `offset` and `size` of their bytes. `cmd_buffer_get_bytes` returns them as a slice, valid until
+Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Add`
+and `Cmd_Set` keep the `offset` and `size` of their bytes; an add with size 0 zeroes the part. `cmd_buffer_get_bytes` returns them as a slice, valid until
 the next record, and `cmd_buffer_get_part` copies them out as a `T`. No `^T` is handed out because a
 packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buffer is capped at
 `CMD_BUFFER_MAX_PARTS_CAPACITY` bytes.
@@ -259,21 +256,27 @@ on an unregistered one. Since `bit_set[K]` holds at most 128 kinds, all three sh
 Hierarchy procs take the kind first, since it names which tree they work on:
 `attach_now(world, .Transform, child, parent)`, `kill_tree_now(world, .Transform, thing)`.
 
-Stashes are read with `get_stash` and written with `write_stash` (or `write_stash_unmarked`). They
-have no `_now`/`_later` variants, nothing about them is deferred.
+Stashes are read with `get_stash` and written with `write_stash`. They have no `_now`/`_later`
+variants, nothing about them is deferred.
 
-Mutations come in two flavours:
+Part mutations use one verb per effect:
 
-- `_now` (`set_now`, `add_now`, `remove_now`, `kill_now`, `kill_tree_now`, `attach_now`,
+- `add` adds the part or overwrites the one the thing has: `add_now(w, t, .Pos, value)`, or
+  `add_now(w, t, .Tag)` for a zeroed one. It is the only way a part kind joins a thing.
+- `set` only overwrites: it reports `false` (or is skipped on apply) for a thing without the part,
+  so the thing's part kinds never change.
+- `remove` takes the part away.
+
+They come in two flavours:
+
+- `_now` (`add_now`, `set_now`, `remove_now`, `kill_now`, `kill_tree_now`, `attach_now`,
   `detach_now`) apply immediately and report failure for dead things by returning `nil`/`false`.
-- `_later` (`set_later`, `add_later`, `write_later`, `remove_later`, `kill_later`,
+- `_later` (`add_later`, `set_later`, `remove_later`, `kill_later`,
   `kill_tree_later`, `attach_later`, `detach_later`) record into the world's own `Cmd_Buffer`. Kind and type are
   asserted when recording; liveness is checked when applying, so commands for things that are
   dead by then are skipped. So is an `attach_later` that would close a cycle by then, since two
   systems can each record a valid attach that only conflicts once both apply. `THING_NIL` is
   never recorded.
-- `set_later` adds the part or overwrites it, `write_later` only overwrites: it is the deferred
-  `write_part`, skipped for a thing that doesn't have the part by then.
 
 `world_apply` applies the world's buffer in record order and resets it. `world_apply_buffer` applies a
 buffer recorded elsewhere and leaves it untouched; the caller resets it, and may replay it into
@@ -317,9 +320,9 @@ two things: it orders conflicting systems, and it is checked while the system ru
 The declaration is an `Access`: a name plus the `reads` and `writes` sets. `System_Info` embeds
 it, and the `Stuff` a system gets carries a copy, so `Stuff` knows nothing about systems.
 `stuff_make_restricted(world, access)` makes such a stuff by hand. Every proc that touches the
-world right away asserts against it: reads (`has`, `get_part`, `get_parts`, `get_stash`, the
-hierarchy reads, `query_make`, `hierarchy_query_make`) need the kind in `reads` or `writes`, and the `_now` procs and the
-`write_*` getters need it in `writes`. So `writes` implies `reads`. The messages name the system:
+world right away asserts against it: reads (`has_part`, `get_part`, `get_parts`, `get_stash`, the
+hierarchy reads, `query_make`, `hierarchy_query_make`) need the kind in `reads` or `writes`, and the `_now` procs, the
+`write_*` getters and `dirty` need it in `writes`. So `writes` implies `reads`. The messages name the system:
 "System move writes Position without declaring it in writes."
 
 The `_later` procs need no declaration. They only record into the command buffer, which is
@@ -336,7 +339,9 @@ Reads and writes are separate procs, since Odin has no `const`. `get_part`, `get
 slice as `write_parts`, so writing through it is only caught by review.
 
 An unrestricted `Stuff`, like the zero value or what `stuff_make_unrestricted` gives, has full access, and the
-`world_*` procs are never checked. The checks compile out with `-disable-assert`.
+`world_*` procs are never checked. That makes `stuff.world` the escape hatch for an undeclared
+write, which the scheduler can't see, so prefer declaring the kind or `schedule_exclusive`. The
+checks compile out with `-disable-assert`.
 
 This is sane validation, not a sandbox: a system can still build an unrestricted `Stuff` or reach
 `stuff.world` directly, and writing through a `get_parts` slice goes unnoticed. The checks catch
@@ -352,7 +357,7 @@ There are two query types over a shared `Query_Base` (the stuff, `include`, `exc
 thing). Both iterate the things that have every kind of `include` and none of `exclude`, with
 `for thing in iter(&query)`. Both can be made from a world or a stuff; from a world nothing is
 access-checked. `include` cannot be empty and cannot share a kind with `exclude`. `query.thing` is the current thing (nil once iteration ends), and
-`has`, `get_part`, `write_part` and `get_thing` take either type.
+`has_part`, `get_part`, `write_part` and `get_thing` take either type.
 
 `Query($K)`, from `query_make`, walks the smallest part set of `include`, picked in
 `query_make` and again in `query_reset`, which also starts the iteration over. The part of that

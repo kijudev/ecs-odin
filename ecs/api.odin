@@ -102,7 +102,7 @@ iter_alive :: proc {
 
 /*
 Gets the part kinds the thing has. On a restricted stuff it only has the kinds the system declared
-in its reads or writes, the ones `has` could ask about.
+in its reads or writes, the ones `has_part` could ask about.
 
 Returns an empty set for a dead thing.
 */
@@ -203,11 +203,11 @@ Asserts:
 - `kind` is a registered part.
 - the system declared `kind` in its reads or writes (stuff and query variants).
 */
-has :: proc {
-	world_has,
-	stuff_has,
-	query_has,
-	hierarchy_query_has,
+has_part :: proc {
+	world_has_part,
+	stuff_has_part,
+	query_has_part,
+	hierarchy_query_has_part,
 }
 
 /*
@@ -233,9 +233,8 @@ get_part :: proc {
 Gets the thing's part, for writing. The query variants get it from the current thing.
 
 Returns nil if the thing doesn't have the part; the query variants never do (unchecked).
-The pointer is valid until any part of this kind is added, removed or sorted. Marks the
-thing dirty if `kind` is tracked, see `world_register_dirty`. The mark happens here, writing through a
-pointer kept from earlier marks nothing.
+The pointer is valid until any part of this kind is added, removed or sorted. Marks nothing,
+call `dirty` for what changed if `kind` is tracked.
 
 Asserts:
 - `kind` is a registered part.
@@ -269,8 +268,8 @@ get_parts :: proc {
 /*
 Gets every part of this kind, packed, in the same order as `get_things`, for writing.
 
-The slice is valid until any part of this kind is added, removed or sorted. Marks the
-whole kind dirty if it is tracked, see `world_register_dirty`.
+The slice is valid until any part of this kind is added, removed or sorted. Marks nothing,
+call `dirty` for what changed if `kind` is tracked, `dirty(world, kind)` for all of it.
 
 Asserts:
 - `kind` is a registered part.
@@ -280,66 +279,6 @@ Asserts:
 write_parts :: proc {
 	world_write_parts,
 	stuff_write_parts,
-}
-
-/*
-Like `write_part`, but never marks the thing dirty. For systems that decide themselves what
-counts as changed: write unmarked, then `mark_dirty` what did.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff and query variants).
-- the query has a current thing that has the part (query variants only).
-*/
-write_part_unmarked :: proc {
-	world_write_part_unmarked,
-	stuff_write_part_unmarked,
-	query_write_part_unmarked,
-	hierarchy_query_write_part_unmarked,
-}
-
-/*
-Like `write_parts`, but never marks the kind dirty, see `write_part_unmarked`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff variant).
-*/
-write_parts_unmarked :: proc {
-	world_write_parts_unmarked,
-	stuff_write_parts_unmarked,
-}
-
-/*
-Like `write_part_unmarked`, but doesn't check the system's access either: the full escape hatch.
-The scheduler only orders what is declared, so an undeclared write can race with other systems
-once they run in parallel. Prefer declaring the kind, or `schedule_exclusive`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the query has a current thing that has the part (query variants only).
-*/
-write_part_unchecked :: proc {
-	world_write_part_unmarked,
-	stuff_write_part_unchecked,
-	query_write_part_unchecked,
-	hierarchy_query_write_part_unchecked,
-}
-
-/*
-Like `write_parts_unmarked`, but doesn't check the system's access either, see
-`write_part_unchecked`.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
-write_parts_unchecked :: proc {
-	world_write_parts_unmarked,
-	stuff_write_parts_unchecked,
 }
 
 /*
@@ -369,11 +308,30 @@ count_parts :: proc {
 }
 
 /*
-Sets the thing's part to a copy of `part`, adding it or overwriting the one it has. Overwriting
-runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
+Adds the part to the thing as a copy of `part`, or zeroed without one, overwriting the one it
+has. Overwriting runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
 
-Returns the part in the world, or nil if the thing is dead. The pointer is valid until any part of
-this kind is added, removed or sorted.
+Returns the part in the world, or nil if the thing is dead; false instead of nil without `part`.
+The pointer is valid until any part of this kind is added, removed or sorted.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variants).
+*/
+add_now :: proc {
+	world_add_now,
+	world_add_value_now,
+	stuff_add_now,
+	stuff_add_value_now,
+}
+
+/*
+Overwrites the thing's part with a copy of `part`. Unlike `add_now`, it never adds the part, so
+the thing's part kinds never change. Runs `destroy` on the old part and marks the thing dirty if
+`kind` is tracked.
+
+Returns false if the thing is dead or doesn't have the part.
 
 Asserts:
 - `kind` is a registered part.
@@ -383,21 +341,6 @@ Asserts:
 set_now :: proc {
 	world_set_now,
 	stuff_set_now,
-}
-
-/*
-Adds a zeroed part to the thing, or zeroes the one it has. Meant for tags, where there is no
-value to set. Marks the thing dirty if `kind` is tracked.
-
-Returns false if the thing is dead.
-
-Asserts:
-- `kind` is a registered part.
-- the system declared `kind` in its writes (stuff variant).
-*/
-add_now :: proc {
-	world_add_now,
-	stuff_add_now,
 }
 
 /*
@@ -479,8 +422,23 @@ is_sorted :: proc {
 }
 
 /*
-Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is dead
-by then is skipped, and THING_NIL is not recorded at all.
+Records an `add_now` to run on the next apply. The part is copied when recorded. A thing that is
+dead by then is skipped, and THING_NIL is not recorded at all.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+*/
+add_later :: proc {
+	world_add_later,
+	world_add_value_later,
+	stuff_add_later,
+	stuff_add_value_later,
+}
+
+/*
+Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is
+dead by then, or doesn't have the part, is skipped, and THING_NIL is not recorded at all.
 
 Asserts:
 - `kind` is a registered part.
@@ -489,33 +447,6 @@ Asserts:
 set_later :: proc {
 	world_set_later,
 	stuff_set_later,
-}
-
-/*
-Records a write of a copy of `part` to run on the next apply, like assigning through `write_part`.
-Unlike `set_later`, it never adds the part: a thing that doesn't have it by then, or is dead, is
-skipped. THING_NIL is not recorded at all. Overwriting runs `destroy` on the old part and marks the
-thing dirty if `kind` is tracked.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
-write_later :: proc {
-	world_write_later,
-	stuff_write_later,
-}
-
-/*
-Records an `add_now` to run on the next apply. A thing that is dead by then is skipped, and
-THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-*/
-add_later :: proc {
-	world_add_later,
-	stuff_add_later,
 }
 
 /*
@@ -748,20 +679,25 @@ get_subtree :: proc {
 // >---------------------------------------------------------------------- Dirty
 
 /*
-Marks the thing's part, or the stash when no thing is given, dirty without writing it, for changes
-the write procs can't see.
+Marks the thing's part dirty, for writes through `write_part`. The query variants mark the
+current thing. Without a thing, it marks the whole kind:
+- a part: every thing with it, for writes through `write_parts`.
+- a stash: its flag, for writes through `write_stash`.
 
-Returns false if the thing is dead or doesn't have the part (part variants only).
+Returns false if the thing is dead or doesn't have the part (thing and query variants only).
 
 Asserts:
 - `kind` is tracked, see `world_register_dirty`.
-- the system declared `kind` in its writes (stuff variants).
+- the system declared `kind` in its writes (stuff and query variants).
+- the query has a current thing (query variants only).
 */
-mark_dirty :: proc {
-	world_mark_dirty,
-	stuff_mark_dirty,
-	world_mark_stash_dirty,
-	stuff_mark_stash_dirty,
+dirty :: proc {
+	world_dirty,
+	stuff_dirty,
+	query_dirty,
+	hierarchy_query_dirty,
+	world_dirty_kind,
+	stuff_dirty_kind,
 }
 
 /*
@@ -817,8 +753,8 @@ get_stash :: proc {
 /*
 Gets the stash, for writing.
 
-The pointer is never nil and stays valid until the world is destroyed. Marks the stash dirty if
-`kind` is tracked, see `world_register_dirty`.
+The pointer is never nil and stays valid until the world is destroyed. Marks nothing, call
+`dirty` if `kind` is tracked.
 
 Asserts:
 - `kind` is a registered stash.
@@ -828,30 +764,4 @@ Asserts:
 write_stash :: proc {
 	world_write_stash,
 	stuff_write_stash,
-}
-
-/*
-Like `write_stash`, but never marks the stash dirty, see `write_part_unmarked`.
-
-Asserts:
-- `kind` is a registered stash.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff variant).
-*/
-write_stash_unmarked :: proc {
-	world_write_stash_unmarked,
-	stuff_write_stash_unmarked,
-}
-
-/*
-Like `write_stash_unmarked`, but doesn't check the system's access either, see
-`write_part_unchecked`.
-
-Asserts:
-- `kind` is a registered stash.
-- `T` is the type `kind` was registered with.
-*/
-write_stash_unchecked :: proc {
-	world_write_stash_unmarked,
-	stuff_write_stash_unchecked,
 }

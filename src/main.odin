@@ -90,13 +90,13 @@ setup :: proc(w: ^World) {
 
 seed :: proc(w: ^World) {
 	ball := ecs.spawn(w)
-	ecs.set_now(w, ball, .Position, Position{0, 100})
-	ecs.set_now(w, ball, .Velocity, Velocity{2, 0})
-	ecs.set_now(w, ball, .Health, Health{10})
+	ecs.add_now(w, ball, .Position, Position{0, 100})
+	ecs.add_now(w, ball, .Velocity, Velocity{2, 0})
+	ecs.add_now(w, ball, .Health, Health{10})
 
 	sick := ecs.spawn(w)
-	ecs.set_now(w, sick, .Position, Position{5, 5})
-	ecs.set_now(w, sick, .Health, Health{3})
+	ecs.add_now(w, sick, .Position, Position{5, 5})
+	ecs.add_now(w, sick, .Health, Health{3})
 	ecs.add_now(w, sick, .Poisoned)
 }
 

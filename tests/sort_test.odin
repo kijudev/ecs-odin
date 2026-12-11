@@ -21,7 +21,7 @@ make_world :: proc(world: ^World, allocator := context.allocator) {
 spawn_xs :: proc(world: ^World, xs: []f32) -> (things: [dynamic; 16]ecs.Thing) {
 	for x in xs {
 		thing := ecs.spawn(world)
-		ecs.set_now(world, thing, .Position, Position{x, 0})
+		ecs.add_now(world, thing, .Position, Position{x, 0})
 		append(&things, thing)
 	}
 	return
@@ -85,10 +85,10 @@ sort_keeps_the_set_usable :: proc(t: ^testing.T) {
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
 	testing.expect(t, ecs.remove_now(&world, things[3], .Position))
-	testing.expect(t, !ecs.has(&world, things[3], .Position))
+	testing.expect(t, !ecs.has_part(&world, things[3], .Position))
 	extra := ecs.spawn(&world)
-	ecs.set_now(&world, extra, .Position, Position{9, 0})
-	ecs.set_now(&world, things[1], .Position, Position{7, 0})
+	ecs.add_now(&world, extra, .Position, Position{9, 0})
+	ecs.add_now(&world, things[1], .Position, Position{7, 0})
 
 	expect_part(t, &world, extra, .Position, Position{9, 0})
 	expect_part(t, &world, things[1], .Position, Position{7, 0})
@@ -200,7 +200,7 @@ is_sorted_tracks_added_and_removed_parts :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.is_sorted(&world, .Position))
 
 	// Overwriting moves nothing.
-	ecs.set_now(&world, things[0], .Position, Position{0, 0})
+	ecs.add_now(&world, things[0], .Position, Position{0, 0})
 	testing.expect(t, ecs.is_sorted(&world, .Position))
 
 	spawn_xs(&world, {4})
@@ -233,7 +233,7 @@ sort_by_depth_orders_by_depth_then_idx :: proc(t: ^testing.T) {
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
 	for thing, i in ([?]ecs.Thing{d, g, a, f, b, e, c}) {
-		ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+		ecs.add_now(&world, thing, .Position, Position{f32(i), 0})
 	}
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
@@ -262,7 +262,7 @@ sort_by_depth_spans_several_radix_digits :: proc(t: ^testing.T) {
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
 	// Added in reverse, so the set starts out in the opposite order.
-	#reverse for thing, i in things do ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+	#reverse for thing, i in things do ecs.add_now(&world, thing, .Position, Position{f32(i), 0})
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
 	// Depth 0: the chain's root, then everything outside it by idx. Then the chain, root down.

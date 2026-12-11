@@ -88,7 +88,7 @@ add_d :: proc(s: ^Sampler, n: int) -> f64 {
 	spawn(&w, n, {.A, .B, .C})
 
 	for timed(s, n) {
-		for t in things do ecs.set_now(&w, t, .D, PART)
+		for t in things do ecs.add_now(&w, t, .D, PART)
 	}
 
 	return sum_x(&w, .D)
@@ -242,7 +242,7 @@ has :: proc(s: ^Sampler, n: int) -> f64 {
 
 	count: f64
 	for repeated(s, n) {
-		for j in 0 ..< n do if ecs.has(&w, things[perm[j]], .B) do count += 1
+		for j in 0 ..< n do if ecs.has_part(&w, things[perm[j]], .B) do count += 1
 	}
 
 	return count
@@ -275,10 +275,10 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 
 	for j in first ..< first + per {
 		t := ecs.spawn(w)
-		ecs.set_now(w, t, .A, PART)
-		ecs.set_now(w, t, .B, PART)
-		ecs.set_now(w, t, .C, PART)
-		ecs.set_now(w, t, .D, PART)
+		ecs.add_now(w, t, .A, PART)
+		ecs.add_now(w, t, .B, PART)
+		ecs.add_now(w, t, .C, PART)
+		ecs.add_now(w, t, .D, PART)
 		things[perm[j]] = t
 	}
 

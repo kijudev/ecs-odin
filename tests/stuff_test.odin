@@ -51,9 +51,9 @@ stuff_kinds_only_have_declared_kinds :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set_now(&world, thing, .Position, Position{})
-	ecs.set_now(&world, thing, .Velocity, Velocity{})
-	ecs.set_now(&world, thing, .Tag, Tag{})
+	ecs.add_now(&world, thing, .Position, Position{})
+	ecs.add_now(&world, thing, .Velocity, Velocity{})
+	ecs.add_now(&world, thing, .Tag, Tag{})
 
 	all := ecs.stuff_make_unrestricted(&world)
 	testing.expect_value(
@@ -97,7 +97,7 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	stuff := ecs.stuff_make_unrestricted(&world)
 
 	thing, empty := ecs.spawn(stuff), ecs.spawn(stuff)
-	pos := ecs.set_now(stuff, thing, .Position, Position{1, 2})
+	pos := ecs.add_now(stuff, thing, .Position, Position{1, 2})
 	testing.expect(t, pos == ecs.world_write_part(&world, thing, .Position, Position))
 	testing.expect(t, pos == ecs.write_part(stuff, thing, .Position, Position))
 	expect_part(t, &world, thing, .Position, Position{1, 2})
@@ -110,12 +110,12 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.write_part(stuff, empty, .Position, Position) == nil)
 
 	vel := Velocity{3, 4}
-	testing.expect_value(t, ecs.set_now(stuff, thing, .Velocity, vel)^, vel)
+	testing.expect_value(t, ecs.add_now(stuff, thing, .Velocity, vel)^, vel)
 
 	testing.expect(t, ecs.add_now(stuff, thing, .Tag))
-	testing.expect(t, ecs.has(stuff, thing, .Tag))
+	testing.expect(t, ecs.has_part(stuff, thing, .Tag))
 	testing.expect(t, ecs.remove_now(stuff, thing, .Tag))
-	testing.expect(t, !ecs.world_has(&world, thing, .Tag))
+	testing.expect(t, !ecs.world_has_part(&world, thing, .Tag))
 
 	testing.expect_value(t, ecs.count_parts(stuff, .Position), 1)
 	testing.expect_value(t, len(ecs.get_parts(stuff, .Position, Position)), 1)
@@ -135,22 +135,22 @@ stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
 	ecs.add_now(stuff, b, .Tag)
 
 	vel := Velocity{3, 4}
-	ecs.set_later(stuff, a, .Position, Position{1, 2})
-	ecs.set_later(stuff, a, .Velocity, vel)
-	ecs.set_later(stuff, b, .Position, Position{})
+	ecs.add_later(stuff, a, .Position, Position{1, 2})
+	ecs.add_later(stuff, a, .Velocity, vel)
+	ecs.add_later(stuff, b, .Position, Position{})
 	ecs.add_later(stuff, a, .Tag)
-	ecs.write_later(stuff, b, .Position, Position{8, 8})
+	ecs.set_later(stuff, b, .Position, Position{8, 8})
 	ecs.remove_later(stuff, b, .Tag)
 
 	testing.expect_value(t, ecs.world_count_cmds(&world), 6)
-	testing.expect(t, !ecs.has(stuff, a, .Position))
+	testing.expect(t, !ecs.has_part(stuff, a, .Position))
 
 	ecs.world_apply(&world)
 	expect_part(t, &world, a, .Position, Position{1, 2})
 	expect_part(t, &world, a, .Velocity, vel)
 	expect_part(t, &world, b, .Position, Position{8, 8})
-	testing.expect(t, ecs.has(stuff, a, .Tag))
-	testing.expect(t, !ecs.has(stuff, b, .Tag))
+	testing.expect(t, ecs.has_part(stuff, a, .Tag))
+	testing.expect(t, !ecs.has_part(stuff, b, .Tag))
 }
 
 // >--------------------------------------------------------------------- Access
@@ -170,9 +170,9 @@ make_access_world :: proc(world: ^World, allocator := context.allocator) {
 	ecs.world_register_hierarchy(world, .Transform)
 
 	a, b := ecs.spawn(world), ecs.spawn(world)
-	ecs.set_now(world, a, .Position, Position{1, 2})
-	ecs.set_now(world, a, .Velocity, Velocity{3, 4})
-	ecs.set_now(world, b, .Position, Position{5, 6})
+	ecs.add_now(world, a, .Position, Position{1, 2})
+	ecs.add_now(world, a, .Velocity, Velocity{3, 4})
+	ecs.add_now(world, b, .Position, Position{5, 6})
 	ecs.add_now(world, b, .Tag)
 	ecs.attach_now(world, .Transform, b, a)
 	ecs.world_rebuild_hierarchy(world, .Transform)
@@ -184,7 +184,7 @@ access_everything_system :: proc(stuff: Stuff) {
 	a, b := access_things[0], access_things[1]
 
 	// Reads, some covered only by writes.
-	_ = ecs.has(stuff, a, .Velocity)
+	_ = ecs.has_part(stuff, a, .Velocity)
 	_, _ = ecs.get_part(stuff, a, .Position, Position)
 	_ = ecs.get_parts(stuff, .Velocity, Velocity)
 	_ = ecs.get_things(stuff, .Position)
@@ -215,7 +215,7 @@ access_everything_system :: proc(stuff: Stuff) {
 	_ = ecs.write_parts(stuff, .Position, Position)
 	ecs.write_stash(stuff, .Time, Time).delta = 0.5
 	c := ecs.spawn(stuff)
-	ecs.set_now(stuff, c, .Position, Position{})
+	ecs.add_now(stuff, c, .Position, Position{})
 	ecs.add_now(stuff, c, .Tag)
 	ecs.remove_now(stuff, c, .Tag)
 	ecs.attach_now(stuff, .Transform, c, b)
@@ -285,9 +285,9 @@ access_declared_reads_do_not_assert :: proc(t: ^testing.T) {
 access_later_system :: proc(stuff: Stuff) {
 	a, b := access_things[0], access_things[1]
 
-	ecs.set_later(stuff, a, .Position, Position{9, 9})
+	ecs.add_later(stuff, a, .Position, Position{9, 9})
 	ecs.add_later(stuff, a, .Tag)
-	ecs.write_later(stuff, a, .Position, Position{8, 8})
+	ecs.set_later(stuff, a, .Position, Position{8, 8})
 	ecs.remove_later(stuff, b, .Tag)
 	ecs.detach_later(stuff, .Transform, b)
 	ecs.attach_later(stuff, .Transform, a, b)
@@ -461,6 +461,27 @@ access_write_stash_only_read_asserts :: proc(t: ^testing.T) {
 	ecs.world_schedule(&world, access_write_stash_only_read_system, "sys", {.Time}, {})
 
 	testing.expect_assert_message(t, "System sys writes Time without declaring it in writes.")
+	ecs.world_run_sync(&world)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(private = "file")
+access_add_now_undeclared_system :: proc(stuff: Stuff) {
+	ecs.add_now(stuff, access_things[0], .Velocity, Velocity{})
+}
+
+@(test)
+access_add_now_undeclared_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	allocator := assert_allocator()
+
+	world: World
+	make_access_world(&world, allocator)
+	ecs.world_schedule(&world, access_add_now_undeclared_system, "sys", {.Velocity}, {.Position})
+
+	testing.expect_assert_message(t, "System sys writes Velocity without declaring it in writes.")
 	ecs.world_run_sync(&world)
 	testing.fail_now(t, "The call did not assert.")
 }

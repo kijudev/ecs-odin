@@ -279,7 +279,7 @@ dirty_pool_get_set :: proc(pool: ^Dirty_Pool($K), kind: K, loc := #caller_locati
 
 /*
 Marks the thing in the set of `kind`, if `kind` is tracked, see dirty_set_mark. Called on every
-part write.
+part write the world does itself.
 */
 dirty_pool_on_write :: #force_inline proc(
 	pool: ^Dirty_Pool($K),
@@ -288,11 +288,6 @@ dirty_pool_on_write :: #force_inline proc(
 	limit := max(int),
 ) {
 	if kind in pool.registered do dirty_set_mark(&pool.sets[kind], thing, limit)
-}
-
-/* Marks the whole set of `kind`, if `kind` is tracked. Called when every part is handed out. */
-dirty_pool_on_write_all :: #force_inline proc(pool: ^Dirty_Pool($K), kind: K) {
-	if kind in pool.registered do dirty_set_mark_all(&pool.sets[kind])
 }
 
 /*
@@ -304,11 +299,6 @@ Asserts:
 dirty_pool_get_stash :: proc(pool: ^Dirty_Pool($K), kind: K, loc := #caller_location) -> ^bool {
 	fmt.assertf(kind in pool.stash_registered, "Dirty kind %v is not registered.", kind, loc = loc)
 	return &pool.stashes[kind]
-}
-
-/* Marks the stash of `kind` dirty, if `kind` is tracked. Called whenever the stash is handed out. */
-dirty_pool_on_write_stash :: #force_inline proc(pool: ^Dirty_Pool($K), kind: K) {
-	if kind in pool.stash_registered do pool.stashes[kind] = true
 }
 
 /* Unmarks a thing that is being killed in every set, see dirty_set_remove. */

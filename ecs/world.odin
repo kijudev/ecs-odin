@@ -241,8 +241,8 @@ world_get_hierarchy_kinds :: proc(world: ^World($K), thing: Thing) -> bit_set[K]
 
 // >---------------------------------------------------------------- World Parts
 
-/* See has. */
-world_has :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+/* See has_part. */
+world_has_part :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return part_pool_has(&world.part_pool, thing, kind)
 }
 
@@ -256,9 +256,7 @@ world_get_part :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> 
 
 /* See write_part. */
 world_write_part :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> ^T {
-	part := part_pool_get(&world.part_pool, thing, kind, T)
-	if part != nil do mark_written(world, thing, kind)
-	return part
+	return part_pool_get(&world.part_pool, thing, kind, T)
 }
 
 /* See get_parts. */
@@ -268,18 +266,6 @@ world_get_parts :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
 
 /* See write_parts. */
 world_write_parts :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
-	parts := part_pool_get_parts(&world.part_pool, kind, T)
-	dirty_pool_on_write_all(&world.dirty_pool, kind)
-	return parts
-}
-
-/* See write_part_unmarked. */
-world_write_part_unmarked :: proc(world: ^World($K), thing: Thing, kind: K, $T: typeid) -> ^T {
-	return part_pool_get(&world.part_pool, thing, kind, T)
-}
-
-/* See write_parts_unmarked. */
-world_write_parts_unmarked :: proc(world: ^World($K), kind: K, $T: typeid) -> []T {
 	return part_pool_get_parts(&world.part_pool, kind, T)
 }
 
@@ -293,8 +279,13 @@ world_count_parts :: proc(world: ^World($K), kind: K) -> int {
 	return part_pool_count_parts(&world.part_pool, kind)
 }
 
-/* See set_now. */
-world_set_now :: proc(
+/* See add_now. */
+world_add_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+	return add_raw(world, thing, kind, nil) != nil
+}
+
+/* See add_now. */
+world_add_value_now :: proc(
 	world: ^World($K),
 	thing: Thing,
 	kind: K,
@@ -305,12 +296,22 @@ world_set_now :: proc(
 	part_pool_assert_type(&world.part_pool, kind, T)
 	part := part
 
-	return cast(^T)set_raw(world, thing, kind, &part)
+	return cast(^T)add_raw(world, thing, kind, &part)
 }
 
-/* See add_now. */
-world_add_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
-	return set_raw(world, thing, kind, nil) != nil
+/* See set_now. */
+world_set_now :: proc(
+	world: ^World($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+) -> bool where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	part := part
+
+	return set_raw(world, thing, kind, &part)
 }
 
 /* See remove_now. */
@@ -368,11 +369,11 @@ world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a
 Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
 For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
-that grows to the most things marked between clears. Writes mark a thing: `set_now`, `add_now`,
-`write_part` and the applied `set_later`/`add_later`/`write_later`. `write_parts` marks the whole
-kind.
+that grows to the most things marked between clears. Writes the world does itself mark a thing:
+`add_now`, `set_now` and the applied `add_later`/`set_later`. Writes through a pointer from
+`write_part` or `write_parts` mark nothing, call `dirty` for those.
 
-For a stash, it is one flag, set by `write_stash`. Costs nothing.
+For a stash, it is one flag, set by `dirty`. Costs nothing.
 
 Asserts:
 - `kind` is a registered part or stash.
@@ -397,8 +398,8 @@ world_is_dirty_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return dirty_pool_is_registered(&world.dirty_pool, kind)
 }
 
-/* See mark_dirty. */
-world_mark_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+/* See dirty. */
+world_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	set := dirty_pool_get_set(&world.dirty_pool, kind)
 	if !part_pool_has(&world.part_pool, thing, kind) do return false
 
@@ -414,9 +415,14 @@ world_is_dirty :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return dirty_set_has(set, thing)
 }
 
-/* See mark_dirty. */
-world_mark_stash_dirty :: proc(world: ^World($K), kind: K) {
-	dirty_pool_get_stash(&world.dirty_pool, kind)^ = true
+/* See dirty. */
+world_dirty_kind :: proc(world: ^World($K), kind: K) {
+	if stash_pool_is_registered(&world.stash_pool, kind) {
+		dirty_pool_get_stash(&world.dirty_pool, kind)^ = true
+		return
+	}
+
+	dirty_set_mark_all(dirty_pool_get_set(&world.dirty_pool, kind))
 }
 
 /* See is_dirty. */
@@ -495,13 +501,6 @@ world_get_stash :: proc(world: ^World($K), kind: K, $T: typeid) -> T {
 
 /* See write_stash. */
 world_write_stash :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T {
-	stash := stash_pool_get(&world.stash_pool, kind, T)
-	dirty_pool_on_write_stash(&world.dirty_pool, kind)
-	return stash
-}
-
-/* See write_stash_unmarked. */
-world_write_stash_unmarked :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T {
 	return stash_pool_get(&world.stash_pool, kind, T)
 }
 
@@ -674,6 +673,30 @@ world_detach_later :: proc(world: ^World($K), kind: K, child: Thing) {
 	cmd_buffer_record_detach(&world.cmd_buffer, kind, child)
 }
 
+/* See add_later. */
+world_add_later :: proc(world: ^World($K), thing: Thing, kind: K) {
+	part_pool_assert_registered(&world.part_pool, kind)
+	if thing == THING_NIL do return
+
+	cmd_buffer_record_add(&world.cmd_buffer, thing, kind)
+}
+
+/* See add_later. */
+world_add_value_later :: proc(
+	world: ^World($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	if thing == THING_NIL do return
+
+	part := part
+	cmd_buffer_record_add(&world.cmd_buffer, thing, kind, &part, size_of(T))
+}
+
 /* See set_later. */
 world_set_later :: proc(
 	world: ^World($K),
@@ -688,30 +711,6 @@ world_set_later :: proc(
 
 	part := part
 	cmd_buffer_record_set(&world.cmd_buffer, thing, kind, &part, size_of(T))
-}
-
-/* See write_later. */
-world_write_later :: proc(
-	world: ^World($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	part_pool_assert_type(&world.part_pool, kind, T)
-	if thing == THING_NIL do return
-
-	part := part
-	cmd_buffer_record_write(&world.cmd_buffer, thing, kind, &part, size_of(T))
-}
-
-/* See add_later. */
-world_add_later :: proc(world: ^World($K), thing: Thing, kind: K) {
-	part_pool_assert_registered(&world.part_pool, kind)
-	if thing == THING_NIL do return
-
-	cmd_buffer_record_add(&world.cmd_buffer, thing, kind)
 }
 
 /* See remove_later. */
@@ -741,7 +740,7 @@ it can be applied to several worlds; resetting it is up to the caller.
 
 Asserts:
 - `buffer` is not the world's own buffer, use `world_apply` for that.
-- every part kind in the buffer is a registered part, and set values match its type's size.
+- every part kind in the buffer is a registered part, and recorded values match its type's size.
 - every hierarchy kind in the buffer is a registered hierarchy.
 */
 world_apply_buffer :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
@@ -831,8 +830,9 @@ world_run_sync :: proc(world: ^World($K)) {
 
 // >------------------------------------------------------------------ Internals
 
+/* Adds the part or overwrites the one the thing has, `nil` zeroes it. */
 @(private = "file")
-set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> rawptr {
+add_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> rawptr {
 	part_pool_assert_registered(&world.part_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return nil
 
@@ -843,6 +843,17 @@ set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> rawpt
 	return result
 }
 
+/* Overwrites the part the thing has. False if it is dead or doesn't have it. */
+@(private = "file")
+set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> bool {
+	if !part_pool_has(&world.part_pool, thing, kind) do return false
+
+	part_pool_set_raw(&world.part_pool, thing, kind, part)
+	mark_written(world, thing, kind)
+
+	return true
+}
+
 @(private = "file")
 apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 	for cmd in buffer.cmds {
@@ -850,22 +861,21 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 		case Cmd_Kill:
 			world_kill_now(world, c.thing)
 
+		case Cmd_Add(K):
+			if c.size == 0 {
+				add_raw(world, c.thing, c.kind, nil)
+				continue
+			}
+
+			assert_cmd_size(world, c.kind, c.size)
+			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
+			add_raw(world, c.thing, c.kind, raw_data(bytes))
+
 		case Cmd_Set(K):
 			assert_cmd_size(world, c.kind, c.size)
 
 			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
 			set_raw(world, c.thing, c.kind, raw_data(bytes))
-
-		case Cmd_Add(K):
-			set_raw(world, c.thing, c.kind, nil)
-
-		case Cmd_Write(K):
-			assert_cmd_size(world, c.kind, c.size)
-			if !world_has(world, c.thing, c.kind) do continue
-
-			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
-			part_pool_set_raw(&world.part_pool, c.thing, c.kind, raw_data(bytes))
-			mark_written(world, c.thing, c.kind)
 
 		case Cmd_Remove(K):
 			world_remove_now(world, c.thing, c.kind)
@@ -888,7 +898,7 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 }
 
 /* Marks the thing dirty after a write of `kind`, if it is tracked. Needs the thing to have the part. */
-@(private)
+@(private = "file")
 mark_written :: #force_inline proc(world: ^World($K), thing: Thing, kind: K) {
 	dirty_pool_on_write(&world.dirty_pool, thing, kind, world.part_pool.sets[kind].parts_count)
 }
