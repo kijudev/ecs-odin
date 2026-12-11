@@ -49,29 +49,11 @@ Aligned :: struct #align (64) {
 	value: int,
 }
 
-@(thread_local)
-destroyed_count: int
-
-count_destroyed :: proc(part: rawptr) {
-	destroyed_count += 1
-}
-
 // >-------------------------------------------------------------------- Stashes
 
 Time :: struct {
 	delta:   f32,
 	elapsed: f64,
-}
-
-@(thread_local)
-destroyed_stashes: [Kind]int
-
-count_destroyed_time :: proc(stash: rawptr) {
-	destroyed_stashes[.Time] += 1
-}
-
-count_destroyed_gravity :: proc(stash: rawptr) {
-	destroyed_stashes[.Gravity] += 1
 }
 
 // >-------------------------------------------------------------------- Systems

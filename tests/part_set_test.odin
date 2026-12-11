@@ -23,9 +23,8 @@ part_set_reset_removes_all_parts :: proc(t: ^testing.T) {
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&things)
 	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
+	ecs.part_set_init(&set, type_info_of(Position))
 	defer ecs.part_set_destroy(&set)
-	destroyed_count = 0
 
 	a := ecs.thing_pool_spawn(&things)
 	b := ecs.thing_pool_spawn(&things)
@@ -34,7 +33,6 @@ part_set_reset_removes_all_parts :: proc(t: ^testing.T) {
 
 	ecs.part_set_reset(&set)
 
-	testing.expect_value(t, destroyed_count, 2)
 	testing.expect_value(t, set.parts_count, 0)
 	testing.expect(t, !ecs.part_set_has(&set, a))
 	testing.expect(t, !ecs.part_set_has(&set, b))
@@ -42,22 +40,6 @@ part_set_reset_removes_all_parts :: proc(t: ^testing.T) {
 	// Pool is usable again after reset.
 	ecs.part_set_insert(&set, a)
 	testing.expect(t, ecs.part_set_has(&set, a))
-}
-
-@(test)
-part_set_destroy_destroys_parts :: proc(t: ^testing.T) {
-	things: ecs.Thing_Pool
-	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&things)
-	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
-	destroyed_count = 0
-
-	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
-	ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
-	ecs.part_set_destroy(&set)
-
-	testing.expect_value(t, destroyed_count, 2)
 }
 
 // >--------------------------------------------------------------------- Insert
@@ -109,9 +91,8 @@ part_set_insert_existing_overwrites :: proc(t: ^testing.T) {
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&things)
 	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
+	ecs.part_set_init(&set, type_info_of(Position))
 	defer ecs.part_set_destroy(&set)
-	destroyed_count = 0
 
 	thing := ecs.thing_pool_spawn(&things)
 	first := Position{1, 2}
@@ -119,7 +100,6 @@ part_set_insert_existing_overwrites :: proc(t: ^testing.T) {
 	ecs.part_set_insert(&set, thing, &first)
 	ecs.part_set_insert(&set, thing, &second)
 
-	testing.expect_value(t, destroyed_count, 1)
 	testing.expect_value(t, set.parts_count, 1)
 	testing.expect_value(t, (^Position)(ecs.part_set_get(&set, thing))^, second)
 }
@@ -282,9 +262,8 @@ part_set_remove_keeps_other_parts :: proc(t: ^testing.T) {
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&things)
 	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
+	ecs.part_set_init(&set, type_info_of(Position))
 	defer ecs.part_set_destroy(&set)
-	destroyed_count = 0
 
 	spawned: [4]ecs.Thing
 	for &thing, i in spawned {
@@ -295,7 +274,6 @@ part_set_remove_keeps_other_parts :: proc(t: ^testing.T) {
 
 	// Removing the first part moves the last one into its slot.
 	testing.expect(t, ecs.part_set_remove(&set, spawned[0]))
-	testing.expect_value(t, destroyed_count, 1)
 	testing.expect_value(t, set.parts_count, 3)
 	testing.expect(t, !ecs.part_set_has(&set, spawned[0]))
 
@@ -316,9 +294,8 @@ part_set_remove_missing_returns_false :: proc(t: ^testing.T) {
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
 	defer ecs.thing_pool_destroy(&things)
 	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
+	ecs.part_set_init(&set, type_info_of(Position))
 	defer ecs.part_set_destroy(&set)
-	destroyed_count = 0
 
 	thing := ecs.thing_pool_spawn(&things)
 
@@ -328,7 +305,6 @@ part_set_remove_missing_returns_false :: proc(t: ^testing.T) {
 	ecs.part_set_insert(&set, thing)
 	testing.expect(t, ecs.part_set_remove(&set, thing))
 	testing.expect(t, !ecs.part_set_remove(&set, thing))
-	testing.expect_value(t, destroyed_count, 1)
 }
 
 // >----------------------------------------------------------------------- Tags

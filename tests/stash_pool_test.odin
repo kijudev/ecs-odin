@@ -25,53 +25,18 @@ stash_pool_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 }
 
 @(test)
-stash_pool_destroy_runs_destroy_fns_once :: proc(t: ^testing.T) {
-	destroyed_stashes = {}
-
-	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 256)
-	ecs.stash_pool_register(&pool, .Time, Time, count_destroyed_time)
-	ecs.stash_pool_register(&pool, .Gravity, f32, count_destroyed_gravity)
-	ecs.stash_pool_register(&pool, .Flag, bool)
-
-	ecs.stash_pool_destroy(&pool)
-
-	testing.expect_value(t, destroyed_stashes[.Time], 1)
-	testing.expect_value(t, destroyed_stashes[.Gravity], 1)
-}
-
-@(test)
-stash_pool_destroy_fn_sees_the_stash :: proc(t: ^testing.T) {
-	@(static) seen: f32
-	seen = 0
-
-	pool: ecs.Stash_Pool(Kind)
-	ecs.stash_pool_init(&pool, 64)
-	ecs.stash_pool_register(&pool, .Gravity, f32, proc(stash: rawptr) {
-		seen = (^f32)(stash)^
-	})
-
-	ecs.stash_pool_get(&pool, .Gravity, f32)^ = 9.81
-	ecs.stash_pool_destroy(&pool)
-
-	testing.expect_value(t, seen, 9.81)
-}
-
-@(test)
-stash_pool_reset_destroys_and_zeroes_keeps_registrations :: proc(t: ^testing.T) {
+stash_pool_reset_zeroes_keeps_registrations :: proc(t: ^testing.T) {
 	pool: ecs.Stash_Pool(Kind)
 	ecs.stash_pool_init(&pool, 256)
 	defer ecs.stash_pool_destroy(&pool)
 
-	ecs.stash_pool_register(&pool, .Time, Time, count_destroyed_time)
+	ecs.stash_pool_register(&pool, .Time, Time)
 	ecs.stash_pool_register(&pool, .Gravity, f32)
 	ecs.stash_pool_get(&pool, .Time, Time)^ = {1, 2}
 	ecs.stash_pool_get(&pool, .Gravity, f32)^ = 9.81
 
-	destroyed_stashes = {}
 	ecs.stash_pool_reset(&pool)
 
-	testing.expect_value(t, destroyed_stashes[.Time], 1)
 	testing.expect(t, ecs.stash_pool_is_registered(&pool, .Time))
 	testing.expect(t, ecs.stash_pool_is_registered(&pool, .Gravity))
 	testing.expect_value(t, ecs.stash_pool_get(&pool, .Time, Time)^, Time{})

@@ -8,7 +8,7 @@ import ecs "../ecs"
 @(private = "file")
 make_pool :: proc(pool: ^Part_Pool, allocator := context.allocator) {
 	ecs.part_pool_init(pool, allocator)
-	ecs.part_pool_register(pool, .Position, Position, count_destroyed)
+	ecs.part_pool_register(pool, .Position, Position)
 	ecs.part_pool_register(pool, .Velocity, Velocity)
 	ecs.part_pool_register(pool, .Health, Health)
 	ecs.part_pool_register(pool, .Tag, Tag)
@@ -37,13 +37,11 @@ part_pool_destroy_frees_with_init_allocator :: proc(t: ^testing.T) {
 	set_part(&pool, ecs.thing_make(2), .Velocity, Velocity{3, 4})
 	testing.expect(t, len(track.allocation_map) > 0)
 
-	destroyed_count = 0
 
 	// Destroy runs under the default context.allocator, not the init one.
 	ecs.part_pool_destroy(&pool)
 	testing.expect_value(t, len(track.allocation_map), 0)
 	testing.expect_value(t, len(track.bad_free_array), 0)
-	testing.expect_value(t, destroyed_count, 1)
 }
 
 @(test)
@@ -56,10 +54,8 @@ part_pool_reset_removes_parts_keeps_registrations :: proc(t: ^testing.T) {
 	set_part(&pool, thing, .Position, Position{1, 2})
 	set_part(&pool, thing, .Velocity, Velocity{3, 4})
 
-	destroyed_count = 0
 	ecs.part_pool_reset(&pool)
 
-	testing.expect_value(t, destroyed_count, 1)
 	for kind in PARTS {
 		testing.expect(t, ecs.part_pool_is_registered(&pool, kind))
 		testing.expect_value(t, ecs.part_pool_count_parts(&pool, kind), 0)

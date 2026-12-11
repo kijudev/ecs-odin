@@ -56,7 +56,7 @@ revivable no matter what spawns and kills happen in between. Held slots count ag
 ## Part Set
 
 `Part_Set` stores one part type as a paged sparse set. It is type-erased: it only knows the part's
-size and alignment (from `^runtime.Type_Info`) and an optional `destroy` callback.
+size and alignment (from `^runtime.Type_Info`).
 
 - `indices` - an `Paged_Array` with `PART_SET_PAGE_COUNT` pages mapping a thing idx to
   dense idx + 1. `0` means no part, so a missing or freshly zeroed page is empty.
@@ -64,8 +64,7 @@ size and alignment (from `^runtime.Type_Info`) and an optional `destroy` callbac
   last part into the hole and updates its sparse entry, so parts stay packed for iteration.
 
 Lookups take a full `Thing` and compare it with the dense owner, so a stale thing never sees the part
-of a reused idx. Inserting for a thing that already has the part overwrites it (`destroy` runs
-on the old value). Inserting with a nil part zero-initialises it. The inserted part must not point
+of a reused idx. Inserting for a thing that already has the part overwrites it. Inserting with a nil part zero-initialises it. The inserted part must not point
 into the set. Zero-sized parts (tags) store no data; `part_set_get` returns a shared non-nil pointer
 for them.
 
@@ -113,9 +112,8 @@ of a fixed capacity, allocated once in `init`, so a stash never moves and its po
 Registering puts the next stash behind the previous one, aligned for its type, and panics when it
 doesn't fit anymore.
 
-A stash starts zeroed and is changed through the pointer from `get`. `reset` runs the
-`destroy` callbacks and zeroes every stash but keeps the registrations; `destroy` runs them
-and frees the buffer.
+A stash starts zeroed and is changed through the pointer from `get`. `reset` zeroes every
+stash but keeps the registrations; `destroy` frees the buffer.
 
 # Archetypes
 
@@ -257,7 +255,7 @@ variants, nothing about them is deferred.
 
 Part mutations use one verb per effect:
 
-- `set` adds the part or overwrites the one the thing has, running `destroy` on the old one:
+- `set` adds the part or overwrites the one the thing has:
   `set_now(w, t, .Pos, value)`, or `set_now(w, t, .Tag)` for a zeroed one. It is the only way a
   part kind joins a thing, so it can be structural; check `has_part` first when that matters.
 - `remove` takes the part away.
@@ -276,10 +274,6 @@ They come in two flavours:
 buffer recorded elsewhere and leaves it untouched; the caller resets it, and may replay it into
 several worlds. `world_reset` drops unapplied commands, kills every thing and zeroes every
 stash, keeping all registrations.
-
-Part values are moved into the world on apply. The buffer itself never runs `destroy` callbacks:
-resetting a buffer that was never applied leaks whatever its parts own, and applying one
-buffer twice hands the same memory to two parts.
 
 `spawn` has no `_later` variant: the thing is needed right away to record commands for it.
 
@@ -373,6 +367,10 @@ The hot procs are `#force_inline` with bounds checks off only where the index is
 be valid. Inlining matters: without it, every iteration pays for real calls.
 
 # Memory
+
+Parts and stashes are plain data. The world copies, overwrites and drops them without running
+anything, so it never owns what they reference: keep that in your own pools or arenas, and let
+parts hold handles or indices into them.
 
 Back of the napkin, in bytes. `N` is `capacity` (default 65536), `B` is `size_of(bit_set[K])`: 1,
 2, 4, 8 or 16 for up to 8, 16, 32, 64 or 128 kinds. Nothing ever shrinks: resets keep what was

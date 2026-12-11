@@ -309,7 +309,7 @@ count_parts :: proc {
 
 /*
 Sets the thing's part to a copy of `part`, or zeroed without one, adding it or overwriting the one
-it has. Overwriting runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
+it has. Marks the thing dirty if `kind` is tracked.
 
 Returns false if the thing is dead.
 
@@ -326,7 +326,7 @@ set_now :: proc {
 }
 
 /*
-Removes the thing's part and runs `destroy` on it.
+Removes the thing's part.
 
 Returns false if the thing is dead or doesn't have the part.
 

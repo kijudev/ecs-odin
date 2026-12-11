@@ -9,7 +9,7 @@ import ecs "../ecs"
 make_world :: proc(world: ^World, allocator := context.allocator) {
 	init_test_world(world, allocator)
 	ecs.world_register_part(world, .Position, Position)
-	ecs.world_register_part(world, .Velocity, Velocity, count_destroyed)
+	ecs.world_register_part(world, .Velocity, Velocity)
 	ecs.world_register_part(world, .Tag, Tag)
 	ecs.world_register_part(world, .Target, Position)
 	ecs.world_register_hierarchy(world, .Transform)
@@ -92,23 +92,6 @@ init_fills_zero_params_with_defaults :: proc(t: ^testing.T) {
 
 	// A field that is set is kept.
 	testing.expect_value(t, world.system_pool.capacity, 8)
-}
-
-@(test)
-destroy_destroys_parts_and_stashes :: proc(t: ^testing.T) {
-	world: World
-	make_world(&world)
-	ecs.world_register_stash(&world, .Time, Time, count_destroyed_time)
-	destroyed_count = 0
-	destroyed_stashes = {}
-
-	vel := Velocity{1, 1}
-	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, vel)
-	ecs.set_now(&world, ecs.world_spawn(&world), .Velocity, vel)
-	ecs.world_destroy(&world)
-
-	testing.expect_value(t, destroyed_count, 2)
-	testing.expect_value(t, destroyed_stashes[.Time], 1)
 }
 
 @(test)
@@ -309,7 +292,6 @@ kill_now_removes_all_parts :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	destroyed_count = 0
 
 	a := ecs.world_spawn(&world)
 	b := ecs.world_spawn(&world)
@@ -320,7 +302,6 @@ kill_now_removes_all_parts :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.world_kill_now(&world, a))
 
 	testing.expect(t, !ecs.world_is_alive(&world, a))
-	testing.expect_value(t, destroyed_count, 1)
 	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 1)
 	testing.expect_value(t, ecs.world_count_parts(&world, .Velocity), 0)
 	expect_part(t, &world, b, .Position, Position{2, 2})
@@ -357,17 +338,15 @@ set_zero_now_inserts_and_resets :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	destroyed_count = 0
 
 	thing := ecs.world_spawn(&world)
 	testing.expect(t, ecs.world_set_zero_now(&world, thing, .Tag))
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 
-	// On an existing part it destroys the old value, then zeroes it.
+	// On an existing part it zeroes the old value.
 	ecs.set_now(&world, thing, .Velocity, Velocity{1, 2})
 	testing.expect(t, ecs.world_set_zero_now(&world, thing, .Velocity))
 	expect_part(t, &world, thing, .Velocity, Velocity{})
-	testing.expect_value(t, destroyed_count, 1)
 	testing.expect_value(t, ecs.world_count_parts(&world, .Velocity), 1)
 
 	// Killing removes added parts like any other.
@@ -380,13 +359,11 @@ set_now_adds_or_overwrites :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	destroyed_count = 0
 
 	thing := ecs.world_spawn(&world)
 	ecs.set_now(&world, thing, .Velocity, Velocity{1, 2})
 	testing.expect(t, ecs.set_now(&world, thing, .Velocity, Velocity{3, 4}))
 	expect_part(t, &world, thing, .Velocity, Velocity{3, 4})
-	testing.expect_value(t, destroyed_count, 1)
 
 	// A missing part is added.
 	testing.expect(t, ecs.set_now(&world, thing, .Position, Position{1, 2}))
@@ -489,7 +466,6 @@ set_later_overwrites_existing_part :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
 	defer ecs.world_destroy(&world)
-	destroyed_count = 0
 
 	thing := ecs.world_spawn(&world)
 	ecs.set_now(&world, thing, .Velocity, Velocity{1, 2})
@@ -499,7 +475,6 @@ set_later_overwrites_existing_part :: proc(t: ^testing.T) {
 	ecs.world_apply(&world)
 
 	expect_part(t, &world, thing, .Velocity, Velocity{3, 4})
-	testing.expect_value(t, destroyed_count, 1)
 	testing.expect_value(t, ecs.world_count_parts(&world, .Velocity), 1)
 }
 
@@ -737,15 +712,13 @@ reset_zeroes_stashes_keeps_registrations :: proc(t: ^testing.T) {
 	make_world(&world)
 	defer ecs.world_destroy(&world)
 
-	ecs.world_register_stash(&world, .Time, Time, count_destroyed_time)
+	ecs.world_register_stash(&world, .Time, Time)
 	ecs.world_register_stash(&world, .Gravity, f32)
 	ecs.world_write_stash(&world, .Time, Time)^ = {1, 2}
 	ecs.world_write_stash(&world, .Gravity, f32)^ = 9.81
 
-	destroyed_stashes = {}
 	ecs.world_reset(&world)
 
-	testing.expect_value(t, destroyed_stashes[.Time], 1)
 	testing.expect(t, ecs.world_is_stash_registered(&world, .Time))
 	testing.expect(t, ecs.world_is_stash_registered(&world, .Gravity))
 	testing.expect_value(t, ecs.world_get_stash(&world, .Time, Time), Time{})
@@ -1006,14 +979,12 @@ kill_tree_now_kills_the_subtree_only :: proc(t: ^testing.T) {
 	ecs.attach_now(&world, .Transform, g, a)
 	for thing in things do ecs.set_now(&world, thing, .Velocity, Velocity{})
 
-	destroyed_count = 0
 	testing.expect(t, ecs.kill_tree_now(&world, .Transform, b))
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
 	for thing in ([]ecs.Thing{b, c, d, e, f}) do testing.expect(t, !ecs.is_alive(&world, thing))
 	testing.expect_value(t, ecs.count_alive(&world), 2)
 	testing.expect_value(t, ecs.count_parts(&world, .Velocity), 2)
-	testing.expect_value(t, destroyed_count, 5)
 	expect_things(t, ecs.get_hierarchy_order(&world, .Transform), {a, g})
 
 	testing.expect(t, !ecs.kill_tree_now(&world, .Transform, b))

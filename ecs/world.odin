@@ -97,9 +97,7 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	)
 }
 
-/*
-Runs `destroy` on every part and stash, frees every pool and zeroes the world.
-*/
+/* Frees every pool and zeroes the world. */
 world_destroy :: proc(world: ^World($K)) {
 	thing_pool_destroy(&world.thing_pool)
 	archetype_pool_destroy(&world.archetype_pool)
@@ -115,8 +113,7 @@ world_destroy :: proc(world: ^World($K)) {
 
 /*
 Kills every thing, empties every hierarchy, zeroes every stash and drops the commands recorded with
-the `_later` procs without applying them. `destroy` runs on every part and stash. Registrations
-and scheduled systems are kept.
+the `_later` procs without applying them. Registrations and scheduled systems are kept.
 */
 world_reset :: proc(world: ^World($K)) {
 	thing_pool_reset(&world.thing_pool)
@@ -129,20 +126,15 @@ world_reset :: proc(world: ^World($K)) {
 }
 
 /*
-Registers `kind` as a part of type `T`. `destroy` runs on a part whenever the world drops it:
-on remove, overwrite, kill, reset and destroy.
+Registers `kind` as a part of type `T`. Parts are plain data: the world copies and drops them
+without running anything, so whatever they reference is up to the caller.
 
 Asserts:
 - `kind` is not registered yet, as a part, a stash or a hierarchy.
 */
-world_register_part :: proc(
-	world: ^World($K),
-	kind: K,
-	$T: typeid,
-	destroy: proc(part: rawptr) = nil,
-) {
+world_register_part :: proc(world: ^World($K), kind: K, $T: typeid) {
 	assert_kind_free(world, kind)
-	part_pool_register(&world.part_pool, kind, T, destroy)
+	part_pool_register(&world.part_pool, kind, T)
 }
 
 /* Checks whether `kind` is registered as a part. */
@@ -455,8 +447,7 @@ world_clear_dirties :: proc(world: ^World($K)) {
 // >-------------------------------------------------------------- World Stashes
 
 /*
-Registers `kind` as a stash of type `T`. The stash starts zeroed. `destroy` runs on it on reset
-and destroy.
+Registers `kind` as a stash of type `T`. The stash starts zeroed and, like a part, is plain data.
 
 Asserts:
 - `kind` is not registered yet, as a part, a stash or a hierarchy.
@@ -464,14 +455,9 @@ Asserts:
 Panics:
 - the stash doesn't fit in the remaining stash capacity.
 */
-world_register_stash :: proc(
-	world: ^World($K),
-	kind: K,
-	$T: typeid,
-	destroy: proc(stash: rawptr) = nil,
-) {
+world_register_stash :: proc(world: ^World($K), kind: K, $T: typeid) {
 	assert_kind_free(world, kind)
-	stash_pool_register(&world.stash_pool, kind, T, destroy)
+	stash_pool_register(&world.stash_pool, kind, T)
 }
 
 /* Checks whether `kind` is registered as a stash. */
