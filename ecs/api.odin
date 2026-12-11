@@ -16,53 +16,40 @@ spawn :: proc {
 Kills the thing and removes all its parts. It leaves every hierarchy, and its children there
 become roots.
 
-Returns false if the thing is already dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+Returns false if the thing is already dead (world and stuff variants).
 
 Asserts:
 - every part kind of the thing, and every hierarchy it is in, is declared in the system's writes
   (stuff variant).
 */
-kill_now :: proc {
-	world_kill_now,
-	stuff_kill_now,
-}
-
-/*
-Records a kill to run on the next apply. A thing that is dead by then is skipped, and THING_NIL
-is not recorded at all.
-*/
-kill_later :: proc {
-	world_kill_later,
-	stuff_kill_later,
+kill :: proc {
+	world_kill,
+	stuff_kill,
+	commands_kill,
 }
 
 /*
 Kills the thing and all its descendants in the hierarchy of `kind`, removing all their parts.
-Each one is killed after its descendants, as with `kill_now`, so it also leaves every other
-hierarchy and its children there become roots.
+Each one is killed after its descendants, as with `kill`, so it also leaves every other hierarchy
+and its children there become roots.
 
-Returns false if the thing is already dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The descendants are the ones the thing has by then.
+
+Returns false if the thing is already dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - `kind`, and every part kind and hierarchy of every thing in the subtree, is declared in the
   system's writes (stuff variant).
 */
-kill_tree_now :: proc {
-	world_kill_tree_now,
-	stuff_kill_tree_now,
-}
-
-/*
-Records a `kill_tree_now` to run on the next apply. The descendants are the ones the thing has by
-then. A thing that is dead by then is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-kill_tree_later :: proc {
-	world_kill_tree_later,
-	stuff_kill_tree_later,
+kill_tree :: proc {
+	world_kill_tree,
+	stuff_kill_tree,
+	commands_kill_tree,
 }
 
 /*
@@ -311,32 +298,41 @@ count_parts :: proc {
 Sets the thing's part to a copy of `part`, or zeroed without one, adding it or overwriting the one
 it has. Marks the thing dirty if `kind` is tracked.
 
-Returns false if the thing is dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The part is copied when recorded.
+
+Returns false if the thing is dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variants).
 */
-set_now :: proc {
-	world_set_zero_now,
-	world_set_value_now,
-	stuff_set_zero_now,
-	stuff_set_value_now,
+set :: proc {
+	world_set_zero,
+	world_set_value,
+	stuff_set_zero,
+	stuff_set_value,
+	commands_set_zero,
+	commands_set_value,
 }
 
 /*
 Removes the thing's part.
 
-Returns false if the thing is dead or doesn't have the part.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. A thing without the part by then is skipped too.
+
+Returns false if the thing is dead or doesn't have the part (world and stuff variants).
 
 Asserts:
 - `kind` is a registered part.
 - the system declared `kind` in its writes (stuff variant).
 */
-remove_now :: proc {
-	world_remove_now,
-	stuff_remove_now,
+remove :: proc {
+	world_remove,
+	stuff_remove,
+	commands_remove,
 }
 
 /*
@@ -403,33 +399,6 @@ is_sorted :: proc {
 	stuff_is_sorted,
 }
 
-/*
-Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is
-dead by then is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
-set_later :: proc {
-	world_set_zero_later,
-	world_set_value_later,
-	stuff_set_zero_later,
-	stuff_set_value_later,
-}
-
-/*
-Records a `remove_now` to run on the next apply. A thing that is dead by then, or no longer has
-the part, is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-*/
-remove_later :: proc {
-	world_remove_later,
-	stuff_remove_later,
-}
-
 // >------------------------------------------------------------------ Hierarchy
 
 /*
@@ -437,32 +406,23 @@ Attaches `child` as the last child of `parent` in the hierarchy of `kind`, movin
 whole subtree if it already has a parent. Does nothing if `child` is already a child of `parent`.
 A thing is in a hierarchy only while it has a parent or a child there, so an old root parent left
 without children drops out. Killing a thing removes it from every hierarchy and makes its
-children roots, see `kill_tree_now` to kill them too.
+children roots, see `kill_tree` to kill them too.
 
-Returns false if either thing is dead.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. It is also skipped if `parent` has become a descendant of `child` by then.
+
+Returns false if either thing is dead (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - `child` and `parent` are different things.
-- `parent` isn't a descendant of `child`.
+- `parent` isn't a descendant of `child` (world and stuff variants).
 - the system declared `kind` in its writes (stuff variant).
 */
-attach_now :: proc {
-	world_attach_now,
-	stuff_attach_now,
-}
-
-/*
-Records an `attach_now` to run on the next apply. It is skipped if either thing is dead by then,
-or if `parent` has become a descendant of `child`. THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-- `child` and `parent` are different things.
-*/
-attach_later :: proc {
-	world_attach_later,
-	stuff_attach_later,
+attach :: proc {
+	world_attach,
+	stuff_attach,
+	commands_attach,
 }
 
 /*
@@ -470,27 +430,19 @@ Detaches `child` from its parent and makes it a root, with its subtree still att
 without children drops out of the hierarchy instead, and so does a root parent left without
 children.
 
-Returns false if `child` is dead or has no parent.
+`Commands` record it instead, to run when they are applied: a thing that is dead by
+then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+Returns false if `child` is dead or has no parent (world and stuff variants).
 
 Asserts:
 - `kind` is a registered hierarchy.
 - the system declared `kind` in its writes (stuff variant).
 */
-detach_now :: proc {
-	world_detach_now,
-	stuff_detach_now,
-}
-
-/*
-Records a `detach_now` to run on the next apply. It is skipped if `child` is dead or has no parent
-by then, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered hierarchy.
-*/
-detach_later :: proc {
-	world_detach_later,
-	stuff_detach_later,
+detach :: proc {
+	world_detach,
+	stuff_detach,
+	commands_detach,
 }
 
 /*
@@ -733,4 +685,33 @@ Asserts:
 write_stash :: proc {
 	world_write_stash,
 	stuff_write_stash,
+}
+
+/*
+Sets the stash to a copy of `stash`. Marks it dirty if `kind` is tracked.
+
+`Commands` record it instead, to run when they are applied. The stash is copied when
+recorded, and kind and type are checked on apply.
+
+Asserts:
+- `kind` is a registered stash.
+- `T` is the type `kind` was registered with.
+- the system declared `kind` in its writes (stuff variant).
+*/
+set_stash :: proc {
+	world_set_stash,
+	stuff_set_stash,
+	commands_set_stash,
+}
+
+/*
+Applies the commands to the world in record order. They are left untouched, so they
+can be applied to several worlds or again later; reset them with `commands_reset` once done.
+
+Asserts:
+- every part and stash kind in the commands is registered, and the recorded values match its type.
+- every hierarchy kind in the commands is a registered hierarchy.
+*/
+apply :: proc {
+	world_apply,
 }

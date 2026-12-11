@@ -81,7 +81,7 @@ system_log_count :: proc(id: int) -> int {
 // >------------------------------------------------------------------- Typedefs
 
 Part_Pool :: ecs.Part_Pool(Kind)
-Cmd_Buffer :: ecs.Cmd_Buffer(Kind)
+Commands :: ecs.Commands(Kind)
 World :: ecs.World(Kind)
 System_Pool :: ecs.System_Pool(Kind)
 System :: ecs.System_Info(Kind)
@@ -135,4 +135,10 @@ assert_arena: mem.Arena
 assert_allocator :: proc() -> mem.Allocator {
 	mem.arena_init(&assert_arena, assert_backing[:])
 	return mem.arena_allocator(&assert_arena)
+}
+
+/* Applies what was recorded into the world's `system_cmds` and resets it, like an apply system. */
+apply_system_cmds :: proc(world: ^World) {
+	ecs.apply(world, &world.system_cmds)
+	ecs.commands_reset(&world.system_cmds)
 }

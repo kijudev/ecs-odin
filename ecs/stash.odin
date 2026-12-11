@@ -137,6 +137,18 @@ stash_pool_get :: proc(pool: ^Stash_Pool($K), kind: K, $T: typeid) -> ^T {
 	return cast(^T)get_raw(pool, kind)
 }
 
+/*
+Overwrites the stash with the bytes `stash` points to. The pool can't check the type, so `stash`
+has to point to a value of the registered type.
+
+Asserts:
+- `kind` is registered.
+*/
+stash_pool_set_raw :: proc(pool: ^Stash_Pool($K), kind: K, stash: rawptr) {
+	stash_pool_assert_registered(pool, kind)
+	mem.copy(get_raw(pool, kind), stash, type_info_of(pool.types[kind]).size)
+}
+
 // >------------------------------------------------------------------ Internals
 
 @(private = "file")

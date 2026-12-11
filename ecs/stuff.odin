@@ -10,12 +10,16 @@ What a system gets to work with. It can touch things, parts, hierarchies, dirty 
 but cannot register kinds, apply commands, rebuild hierarchies, clear dirty marks or
 init/destroy/reset the world.
 
-A restricted stuff checks `access`: every `_now` and read proc asserts that the kinds it touches
-are declared in its `reads` or `writes`. An unrestricted one, like the zero value or what
-`stuff_make_unrestricted` gives, has full access.
+A restricted stuff checks `access`: every proc taking a stuff asserts that the kinds it touches
+are declared in its `reads` or `writes`. An unrestricted one, like what `stuff_make_unrestricted`
+gives, has full access.
+
+`cmds` is the world's `system_cmds`. Recording into it is deferred and needs no declaration,
+`world_schedule_apply` applies it.
 */
 Stuff :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	world:         ^World(K),
+	cmds:          ^Commands(K),
 	access:        Access(K),
 	is_restricted: bool,
 }
@@ -27,12 +31,17 @@ Makes a stuff for the world with full access. Systems get one from the world whe
 to what they declared.
 */
 stuff_make_unrestricted :: proc(world: ^World($K)) -> Stuff(K) {
-	return Stuff(K){world = world}
+	return Stuff(K){world = world, cmds = &world.system_cmds}
 }
 
 /* Makes a stuff for the world limited to `access`, the way a running system gets one. */
 stuff_make_restricted :: proc(world: ^World($K), access: Access(K)) -> Stuff(K) {
-	return Stuff(K){world = world, access = access, is_restricted = true}
+	return Stuff(K) {
+		world = world,
+		cmds = &world.system_cmds,
+		access = access,
+		is_restricted = true,
+	}
 }
 
 // >--------------------------------------------------------------- Stuff Things
@@ -42,27 +51,17 @@ stuff_spawn :: proc(stuff: Stuff($K)) -> Thing {
 	return world_spawn(stuff.world)
 }
 
-/* See kill_now. */
-stuff_kill_now :: proc(stuff: Stuff($K), thing: Thing) -> bool {
+/* See kill. */
+stuff_kill :: proc(stuff: Stuff($K), thing: Thing) -> bool {
 	assert_kills(stuff, thing)
-	return world_kill_now(stuff.world, thing)
+	return world_kill(stuff.world, thing)
 }
 
-/* See kill_later. */
-stuff_kill_later :: proc(stuff: Stuff($K), thing: Thing) {
-	world_kill_later(stuff.world, thing)
-}
-
-/* See kill_tree_now. */
-stuff_kill_tree_now :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> bool {
+/* See kill_tree. */
+stuff_kill_tree :: proc(stuff: Stuff($K), kind: K, thing: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
 	assert_kills_tree(stuff, kind, thing)
-	return world_kill_tree_now(stuff.world, kind, thing)
-}
-
-/* See kill_tree_later. */
-stuff_kill_tree_later :: proc(stuff: Stuff($K), kind: K, thing: Thing) {
-	world_kill_tree_later(stuff.world, kind, thing)
+	return world_kill_tree(stuff.world, kind, thing)
 }
 
 /* See is_alive. */
@@ -143,14 +142,14 @@ stuff_count_parts :: proc(stuff: Stuff($K), kind: K) -> int {
 	return world_count_parts(stuff.world, kind)
 }
 
-/* See set_now. */
-stuff_set_zero_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See set. */
+stuff_set_zero :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_set_zero_now(stuff.world, thing, kind)
+	return world_set_zero(stuff.world, thing, kind)
 }
 
-/* See set_now. */
-stuff_set_value_now :: proc(
+/* See set. */
+stuff_set_value :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
 	kind: K,
@@ -159,13 +158,13 @@ stuff_set_value_now :: proc(
 	T !=
 	typeid {
 	stuff_assert_writes(stuff, kind)
-	return world_set_value_now(stuff.world, thing, kind, part)
+	return world_set_value(stuff.world, thing, kind, part)
 }
 
-/* See remove_now. */
-stuff_remove_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See remove. */
+stuff_remove :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_remove_now(stuff.world, thing, kind)
+	return world_remove(stuff.world, thing, kind)
 }
 
 /* See sort_parts_by_key. */
@@ -198,50 +197,18 @@ stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a,
 	world_sort_parts_by(stuff.world, kind, T, less)
 }
 
-/* See set_later. */
-stuff_set_zero_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
-	world_set_zero_later(stuff.world, thing, kind)
-}
-
-/* See set_later. */
-stuff_set_value_later :: proc(
-	stuff: Stuff($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	world_set_value_later(stuff.world, thing, kind, part)
-}
-
-/* See remove_later. */
-stuff_remove_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
-	world_remove_later(stuff.world, thing, kind)
-}
-
 // >------------------------------------------------------------ Stuff Hierarchy
 
-/* See attach_now. */
-stuff_attach_now :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) -> bool {
+/* See attach. */
+stuff_attach :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_attach_now(stuff.world, kind, child, parent)
+	return world_attach(stuff.world, kind, child, parent)
 }
 
-/* See attach_later. */
-stuff_attach_later :: proc(stuff: Stuff($K), kind: K, child, parent: Thing) {
-	world_attach_later(stuff.world, kind, child, parent)
-}
-
-/* See detach_now. */
-stuff_detach_now :: proc(stuff: Stuff($K), kind: K, child: Thing) -> bool {
+/* See detach. */
+stuff_detach :: proc(stuff: Stuff($K), kind: K, child: Thing) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_detach_now(stuff.world, kind, child)
-}
-
-/* See detach_later. */
-stuff_detach_later :: proc(stuff: Stuff($K), kind: K, child: Thing) {
-	world_detach_later(stuff.world, kind, child)
+	return world_detach(stuff.world, kind, child)
 }
 
 /* See get_parent. */
@@ -348,6 +315,13 @@ stuff_get_stash :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> T {
 stuff_write_stash :: proc(stuff: Stuff($K), kind: K, $T: typeid) -> ^T {
 	stuff_assert_writes(stuff, kind)
 	return world_write_stash(stuff.world, kind, T)
+}
+
+/* See set_stash. */
+stuff_set_stash :: proc(stuff: Stuff($K), kind: K, stash: $T) where !intrinsics.type_is_pointer(T),
+	T != typeid {
+	stuff_assert_writes(stuff, kind)
+	world_set_stash(stuff.world, kind, stash)
 }
 
 // >------------------------------------------------------------------ Internals

@@ -31,14 +31,14 @@ stuff_spawns_and_kills_in_the_world :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.world_is_alive(&world, b))
 	testing.expect_value(t, ecs.count_alive(stuff), 2)
 
-	testing.expect(t, ecs.kill_now(stuff, a))
-	testing.expect(t, !ecs.kill_now(stuff, a))
+	testing.expect(t, ecs.kill(stuff, a))
+	testing.expect(t, !ecs.kill(stuff, a))
 	testing.expect(t, !ecs.is_alive(stuff, a))
 	testing.expect_value(t, ecs.count_free(stuff), 1)
 
-	ecs.kill_later(stuff, b)
+	ecs.kill(stuff.cmds, b)
 	testing.expect(t, ecs.is_alive(stuff, b))
-	ecs.world_apply(&world)
+	apply_system_cmds(&world)
 	testing.expect(t, !ecs.is_alive(stuff, b))
 	testing.expect_value(t, ecs.count_alive(stuff), 0)
 	testing.expect_value(t, ecs.count_free(stuff), 2)
@@ -51,9 +51,9 @@ stuff_kinds_only_have_declared_kinds :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set_now(&world, thing, .Position, Position{})
-	ecs.set_now(&world, thing, .Velocity, Velocity{})
-	ecs.set_now(&world, thing, .Tag, Tag{})
+	ecs.set(&world, thing, .Position, Position{})
+	ecs.set(&world, thing, .Velocity, Velocity{})
+	ecs.set(&world, thing, .Tag, Tag{})
 
 	all := ecs.stuff_make_unrestricted(&world)
 	testing.expect_value(
@@ -70,8 +70,8 @@ stuff_kinds_only_have_declared_kinds :: proc(t: ^testing.T) {
 
 	ecs.world_register_hierarchy(&world, .Transform)
 	ecs.world_register_hierarchy(&world, .Inside)
-	ecs.attach_now(&world, .Transform, thing, ecs.world_spawn(&world))
-	ecs.attach_now(&world, .Inside, thing, ecs.world_spawn(&world))
+	ecs.attach(&world, .Transform, thing, ecs.world_spawn(&world))
+	ecs.attach(&world, .Inside, thing, ecs.world_spawn(&world))
 	testing.expect_value(
 		t,
 		ecs.get_hierarchy_kinds(all, thing),
@@ -97,7 +97,7 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	stuff := ecs.stuff_make_unrestricted(&world)
 
 	thing, empty := ecs.spawn(stuff), ecs.spawn(stuff)
-	testing.expect(t, ecs.set_now(stuff, thing, .Position, Position{1, 2}))
+	testing.expect(t, ecs.set(stuff, thing, .Position, Position{1, 2}))
 	testing.expect(
 		t,
 		ecs.write_part(stuff, thing, .Position, Position) ==
@@ -113,12 +113,12 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.write_part(stuff, empty, .Position, Position) == nil)
 
 	vel := Velocity{3, 4}
-	testing.expect(t, ecs.set_now(stuff, thing, .Velocity, vel))
+	testing.expect(t, ecs.set(stuff, thing, .Velocity, vel))
 	expect_part(t, &world, thing, .Velocity, vel)
 
-	testing.expect(t, ecs.set_now(stuff, thing, .Tag))
+	testing.expect(t, ecs.set(stuff, thing, .Tag))
 	testing.expect(t, ecs.has_part(stuff, thing, .Tag))
-	testing.expect(t, ecs.remove_now(stuff, thing, .Tag))
+	testing.expect(t, ecs.remove(stuff, thing, .Tag))
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Tag))
 
 	testing.expect_value(t, ecs.count_parts(stuff, .Position), 1)
@@ -136,20 +136,20 @@ stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
 
 	a := ecs.spawn(stuff)
 	b := ecs.spawn(stuff)
-	ecs.set_now(stuff, b, .Tag)
+	ecs.set(stuff, b, .Tag)
 
 	vel := Velocity{3, 4}
-	ecs.set_later(stuff, a, .Position, Position{1, 2})
-	ecs.set_later(stuff, a, .Velocity, vel)
-	ecs.set_later(stuff, b, .Position, Position{})
-	ecs.set_later(stuff, a, .Tag)
-	ecs.set_later(stuff, b, .Position, Position{8, 8})
-	ecs.remove_later(stuff, b, .Tag)
+	ecs.set(stuff.cmds, a, .Position, Position{1, 2})
+	ecs.set(stuff.cmds, a, .Velocity, vel)
+	ecs.set(stuff.cmds, b, .Position, Position{})
+	ecs.set(stuff.cmds, a, .Tag)
+	ecs.set(stuff.cmds, b, .Position, Position{8, 8})
+	ecs.remove(stuff.cmds, b, .Tag)
 
-	testing.expect_value(t, ecs.world_count_cmds(&world), 6)
+	testing.expect_value(t, ecs.commands_count(&world.system_cmds), 6)
 	testing.expect(t, !ecs.has_part(stuff, a, .Position))
 
-	ecs.world_apply(&world)
+	apply_system_cmds(&world)
 	expect_part(t, &world, a, .Position, Position{1, 2})
 	expect_part(t, &world, a, .Velocity, vel)
 	expect_part(t, &world, b, .Position, Position{8, 8})
@@ -174,11 +174,11 @@ make_access_world :: proc(world: ^World, allocator := context.allocator) {
 	ecs.world_register_hierarchy(world, .Transform)
 
 	a, b := ecs.spawn(world), ecs.spawn(world)
-	ecs.set_now(world, a, .Position, Position{1, 2})
-	ecs.set_now(world, a, .Velocity, Velocity{3, 4})
-	ecs.set_now(world, b, .Position, Position{5, 6})
-	ecs.set_now(world, b, .Tag)
-	ecs.attach_now(world, .Transform, b, a)
+	ecs.set(world, a, .Position, Position{1, 2})
+	ecs.set(world, a, .Velocity, Velocity{3, 4})
+	ecs.set(world, b, .Position, Position{5, 6})
+	ecs.set(world, b, .Tag)
+	ecs.attach(world, .Transform, b, a)
 	ecs.world_rebuild_hierarchy(world, .Transform)
 	access_things = {a, b}
 }
@@ -219,13 +219,13 @@ access_everything_system :: proc(stuff: Stuff) {
 	_ = ecs.write_parts(stuff, .Position, Position)
 	ecs.write_stash(stuff, .Time, Time).delta = 0.5
 	c := ecs.spawn(stuff)
-	ecs.set_now(stuff, c, .Position, Position{})
-	ecs.set_now(stuff, c, .Tag)
-	ecs.remove_now(stuff, c, .Tag)
-	ecs.attach_now(stuff, .Transform, c, b)
-	ecs.detach_now(stuff, .Transform, c)
-	ecs.kill_now(stuff, c)
-	ecs.kill_tree_now(stuff, .Transform, a)
+	ecs.set(stuff, c, .Position, Position{})
+	ecs.set(stuff, c, .Tag)
+	ecs.remove(stuff, c, .Tag)
+	ecs.attach(stuff, .Transform, c, b)
+	ecs.detach(stuff, .Transform, c)
+	ecs.kill(stuff, c)
+	ecs.kill_tree(stuff, .Transform, a)
 
 	append(&system_log, 40)
 }
@@ -289,14 +289,14 @@ access_declared_reads_do_not_assert :: proc(t: ^testing.T) {
 access_later_system :: proc(stuff: Stuff) {
 	a, b := access_things[0], access_things[1]
 
-	ecs.set_later(stuff, a, .Position, Position{9, 9})
-	ecs.set_later(stuff, a, .Tag)
-	ecs.set_later(stuff, a, .Position, Position{8, 8})
-	ecs.remove_later(stuff, b, .Tag)
-	ecs.detach_later(stuff, .Transform, b)
-	ecs.attach_later(stuff, .Transform, a, b)
-	ecs.kill_tree_later(stuff, .Transform, b)
-	ecs.kill_later(stuff, a)
+	ecs.set(stuff.cmds, a, .Position, Position{9, 9})
+	ecs.set(stuff.cmds, a, .Tag)
+	ecs.set(stuff.cmds, a, .Position, Position{8, 8})
+	ecs.remove(stuff.cmds, b, .Tag)
+	ecs.detach(stuff.cmds, .Transform, b)
+	ecs.attach(stuff.cmds, .Transform, a, b)
+	ecs.kill_tree(stuff.cmds, .Transform, b)
+	ecs.kill(stuff.cmds, a)
 	append(&system_log, 41)
 }
 
@@ -311,9 +311,9 @@ access_later_procs_need_no_declaration :: proc(t: ^testing.T) {
 	ecs.world_run_sync(&world)
 
 	testing.expect_value(t, system_log_count(41), 1)
-	testing.expect_value(t, ecs.world_count_cmds(&world), 8)
+	testing.expect_value(t, ecs.commands_count(&world.system_cmds), 8)
 
-	ecs.world_apply(&world)
+	apply_system_cmds(&world)
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)
 }
 
@@ -332,8 +332,8 @@ zero_stuff_has_full_access :: proc(t: ^testing.T) {
 	expect_part(t, &world, a, .Position, Position{7, 2})
 
 	// Kills check the whole footprint, which an unrestricted stuff skips too.
-	testing.expect(t, ecs.kill_now(stuff, access_things[1]))
-	testing.expect(t, ecs.kill_tree_now(stuff, .Transform, a))
+	testing.expect(t, ecs.kill(stuff, access_things[1]))
+	testing.expect(t, ecs.kill_tree(stuff, .Transform, a))
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)
 }
 
@@ -471,7 +471,7 @@ access_write_stash_only_read_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_set_zero_now_undeclared_system :: proc(stuff: Stuff) {
-	ecs.set_now(stuff, access_things[0], .Velocity)
+	ecs.set(stuff, access_things[0], .Velocity)
 }
 
 @(test)
@@ -498,7 +498,7 @@ access_set_zero_now_undeclared_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_set_now_undeclared_system :: proc(stuff: Stuff) {
-	ecs.set_now(stuff, access_things[0], .Velocity, Velocity{})
+	ecs.set(stuff, access_things[0], .Velocity, Velocity{})
 }
 
 @(test)
@@ -519,7 +519,7 @@ access_set_now_undeclared_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_attach_now_undeclared_system :: proc(stuff: Stuff) {
-	ecs.attach_now(stuff, .Transform, ecs.spawn(stuff), access_things[0])
+	ecs.attach(stuff, .Transform, ecs.spawn(stuff), access_things[0])
 }
 
 @(test)
@@ -625,7 +625,7 @@ access_query_write_part_only_read_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_kill_now_system :: proc(stuff: Stuff) {
-	ecs.kill_now(stuff, access_things[0])
+	ecs.kill(stuff, access_things[0])
 }
 
 @(test)
@@ -668,7 +668,7 @@ access_kill_now_undeclared_hierarchy_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_kill_tree_now_undeclared_descendant_system :: proc(stuff: Stuff) {
-	ecs.kill_tree_now(stuff, .Transform, access_things[0])
+	ecs.kill_tree(stuff, .Transform, access_things[0])
 }
 
 @(test)

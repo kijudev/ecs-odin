@@ -101,8 +101,8 @@ query_reset :: proc(query: ^Query($K)) {
 Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
-Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
-`_later` procs for that.
+Adding or removing parts of the included kinds while iterating can skip or repeat things, record into
+`Commands` for that.
 */
 query_iter :: #force_inline proc(query: ^Query($K)) -> (Thing, bool) {
 	things := part_set_get_things(query.first_set)
@@ -195,8 +195,8 @@ hierarchy_query_reset :: proc(query: ^Hierarchy_Query($K)) {
 Moves to the next matching thing, see `iter`.
 
 Returns the thing and true, or false once there are no more things, and clears the current thing.
-Adding or removing parts of the included kinds while iterating can skip or repeat things, use the
-`_later` procs for that. Changing or rebuilding the hierarchy while iterating is not supported,
+Adding or removing parts of the included kinds while iterating can skip or repeat things, record into
+`Commands` for that. Changing or rebuilding the hierarchy while iterating is not supported,
 the iteration doesn't check it.
 */
 hierarchy_query_iter :: #force_inline proc(query: ^Hierarchy_Query($K)) -> (Thing, bool) {

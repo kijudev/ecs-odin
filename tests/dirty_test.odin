@@ -43,8 +43,8 @@ dirty_things :: proc(world: ^World, kind: Kind) -> [dynamic; 16]ecs.Thing {
 spawn_clean :: proc(world: ^World, count: int) {
 	for _ in 0 ..< count {
 		thing := ecs.spawn(world)
-		ecs.set_now(world, thing, .Position, Position{})
-		ecs.set_now(world, thing, .Velocity, Velocity{})
+		ecs.set(world, thing, .Position, Position{})
+		ecs.set(world, thing, .Velocity, Velocity{})
 	}
 	ecs.world_clear_dirties(world)
 }
@@ -233,10 +233,10 @@ world_writes_mark_and_pointers_do_not :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b, c, d := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set_now(&world, a, .Velocity, Velocity{})
-	ecs.set_now(&world, b, .Velocity)
-	ecs.set_now(&world, c, .Velocity, Velocity{})
-	ecs.set_now(&world, d, .Tag)
+	ecs.set(&world, a, .Velocity, Velocity{})
+	ecs.set(&world, b, .Velocity)
+	ecs.set(&world, c, .Velocity, Velocity{})
+	ecs.set(&world, d, .Tag)
 	ecs.world_clear_dirties(&world)
 
 	_, _ = ecs.get_part(&world, a, .Velocity, Velocity)
@@ -246,9 +246,9 @@ world_writes_mark_and_pointers_do_not :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(dirty_things(&world, .Velocity)), 0)
 	testing.expect(t, !is_all(&world, .Velocity))
 
-	ecs.set_now(&world, a, .Velocity, Velocity{2, 2})
-	ecs.set_now(&world, d, .Velocity)
-	testing.expect(t, ecs.set_now(&world, b, .Velocity, Velocity{3, 3}))
+	ecs.set(&world, a, .Velocity, Velocity{2, 2})
+	ecs.set(&world, d, .Velocity)
+	testing.expect(t, ecs.set(&world, b, .Velocity, Velocity{3, 3}))
 
 	things := dirty_things(&world, .Velocity)
 	if testing.expect_value(t, len(things), 3) {
@@ -270,9 +270,9 @@ dirty_without_a_thing_marks_the_whole_kind :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.set_now(&world, a, .Velocity, Velocity{})
-	ecs.set_now(&world, b, .Position, Position{})
+	ecs.set(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Velocity, Velocity{})
+	ecs.set(&world, b, .Position, Position{})
 	ecs.world_clear_dirties(&world)
 
 	ecs.dirty(&world, .Position)
@@ -298,17 +298,17 @@ applied_commands_mark :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b, c, d := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set_now(&world, c, .Position, Position{})
+	ecs.set(&world, c, .Position, Position{})
 	ecs.world_clear_dirty(&world, .Position)
 
-	ecs.set_later(&world, a, .Position, Position{1, 1})
-	ecs.set_later(&world, b, .Position)
-	ecs.set_later(&world, c, .Position, Position{2, 2})
-	ecs.set_later(&world, d, .Position, Position{2, 2})
-	ecs.world_kill_now(&world, d)
+	ecs.set(&world.system_cmds, a, .Position, Position{1, 1})
+	ecs.set(&world.system_cmds, b, .Position)
+	ecs.set(&world.system_cmds, c, .Position, Position{2, 2})
+	ecs.set(&world.system_cmds, d, .Position, Position{2, 2})
+	ecs.world_kill(&world, d)
 	testing.expect_value(t, len(dirty_things(&world, .Position)), 0)
 
-	ecs.world_apply(&world)
+	apply_system_cmds(&world)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, b, .Position))
 	testing.expect(t, ecs.is_dirty(&world, c, .Position))
@@ -326,10 +326,10 @@ query_dirty_marks_the_current_thing :: proc(t: ^testing.T) {
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	for thing in ([]ecs.Thing{a, b}) {
-		ecs.set_now(&world, thing, .Position, Position{})
-		ecs.set_now(&world, thing, .Velocity, Velocity{})
+		ecs.set(&world, thing, .Position, Position{})
+		ecs.set(&world, thing, .Velocity, Velocity{})
 	}
-	ecs.attach_now(&world, .Transform, b, a)
+	ecs.attach(&world, .Transform, b, a)
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 	ecs.world_clear_dirties(&world)
 
@@ -359,14 +359,14 @@ dirty_marks_a_thing_with_the_part :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Position, Position{})
 	ecs.world_clear_dirties(&world)
 
 	testing.expect(t, ecs.dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, !ecs.dirty(&world, b, .Position), "b has no Position")
 
-	ecs.kill_now(&world, a)
+	ecs.kill(&world, a)
 	testing.expect(t, !ecs.dirty(&world, a, .Position), "a is dead")
 }
 
@@ -380,10 +380,10 @@ iter_dirty_skips_killed_and_removed_things :: proc(t: ^testing.T) {
 	spawn_clean(&world, 8)
 
 	a, b, c := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
-	for thing in ([]ecs.Thing{a, b, c}) do ecs.set_now(&world, thing, .Position, Position{})
+	for thing in ([]ecs.Thing{a, b, c}) do ecs.set(&world, thing, .Position, Position{})
 
-	ecs.kill_now(&world, a)
-	ecs.remove_now(&world, b, .Position)
+	ecs.kill(&world, a)
+	ecs.remove(&world, b, .Position)
 
 	testing.expect(t, !is_all(&world, .Position), "the list has to be walked")
 	things := dirty_things(&world, .Position)
@@ -399,7 +399,7 @@ iter_dirty_all_walks_the_sorted_set :: proc(t: ^testing.T) {
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
 
-	for x in ([]f32{3, 1, 2}) do ecs.set_now(&world, ecs.spawn(&world), .Position, Position{x, 0})
+	for x in ([]f32{3, 1, 2}) do ecs.set(&world, ecs.spawn(&world), .Position, Position{x, 0})
 	ecs.world_clear_dirties(&world)
 	ecs.dirty(&world, .Position)
 	testing.expect(t, is_all(&world, .Position))
@@ -418,13 +418,13 @@ kill_tree_now_unmarks_the_whole_subtree :: proc(t: ^testing.T) {
 
 	root, child, grandchild, other :=
 		ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
-	ecs.attach_now(&world, .Transform, child, root)
-	ecs.attach_now(&world, .Transform, grandchild, child)
+	ecs.attach(&world, .Transform, child, root)
+	ecs.attach(&world, .Transform, grandchild, child)
 	for thing in ([]ecs.Thing{root, child, grandchild, other}) {
-		ecs.set_now(&world, thing, .Position, Position{})
+		ecs.set(&world, thing, .Position, Position{})
 	}
 
-	ecs.kill_tree_now(&world, .Transform, root)
+	ecs.kill_tree(&world, .Transform, root)
 
 	things := dirty_things(&world, .Position)
 	expect_things(t, things[:], {other})
@@ -439,10 +439,10 @@ readding_a_part_lists_the_thing_once :: proc(t: ^testing.T) {
 	spawn_clean(&world, 8)
 
 	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.remove_now(&world, a, .Position)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.set_now(&world, a, .Position, Position{1, 0})
+	ecs.set(&world, a, .Position, Position{})
+	ecs.remove(&world, a, .Position)
+	ecs.set(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Position, Position{1, 0})
 
 	testing.expect(t, !is_all(&world, .Position), "the list has to be walked")
 	things := dirty_things(&world, .Position)
@@ -459,13 +459,13 @@ a_reused_slot_starts_clean :: proc(t: ^testing.T) {
 	spawn_clean(&world, 8)
 
 	old := ecs.spawn(&world)
-	ecs.set_now(&world, old, .Position, Position{})
-	ecs.kill_now(&world, old)
+	ecs.set(&world, old, .Position, Position{})
+	ecs.kill(&world, old)
 
 	reused := ecs.spawn(&world)
 	testing.expect_value(t, reused.idx, old.idx)
 
-	ecs.set_now(&world, reused, .Position, Position{})
+	ecs.set(&world, reused, .Position, Position{})
 	testing.expect(t, !is_all(&world, .Position), "the list has to be walked")
 	things := dirty_things(&world, .Position)
 	if testing.expect_value(t, len(things), 1) {
@@ -482,7 +482,7 @@ iter_dirty_visits_things_marked_while_iterating :: proc(t: ^testing.T) {
 	things: [20]ecs.Thing
 	for &thing in things {
 		thing = ecs.spawn(&world)
-		ecs.set_now(&world, thing, .Position, Position{})
+		ecs.set(&world, thing, .Position, Position{})
 	}
 	ecs.world_clear_dirties(&world)
 	ecs.dirty(&world, things[0], .Position)
@@ -505,14 +505,14 @@ marking_every_part_switches_to_all :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b, c := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
-	for thing in ([]ecs.Thing{a, b, c}) do ecs.set_now(&world, thing, .Position, Position{})
+	for thing in ([]ecs.Thing{a, b, c}) do ecs.set(&world, thing, .Position, Position{})
 	ecs.world_clear_dirties(&world)
 
-	ecs.set_now(&world, a, .Position, Position{1, 0})
+	ecs.set(&world, a, .Position, Position{1, 0})
 	ecs.dirty(&world, b, .Position)
 	testing.expect(t, !is_all(&world, .Position))
 
-	ecs.set_now(&world, c, .Position, Position{1, 0})
+	ecs.set(&world, c, .Position, Position{1, 0})
 	testing.expect(t, is_all(&world, .Position))
 	testing.expect_value(t, len(dirty_things(&world, .Position)), 3)
 }
@@ -594,6 +594,31 @@ dirty_marks_a_tracked_stash :: proc(t: ^testing.T) {
 }
 
 @(test)
+set_stash_writes_and_marks :: proc(t: ^testing.T) {
+	world: World
+	make_dirty_world(&world)
+	defer ecs.world_destroy(&world)
+	ecs.world_register_dirty(&world, .Time)
+	cmds: Commands
+	ecs.commands_init(&cmds)
+	defer ecs.commands_destroy(&cmds)
+
+	ecs.set_stash(&world, .Time, Time{delta = 1})
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 1})
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+	ecs.world_clear_dirty(&world, .Time)
+
+	// A recorded one waits for apply.
+	ecs.set_stash(&cmds, .Time, Time{delta = 2, elapsed = 3})
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 1})
+	testing.expect(t, !ecs.is_dirty(&world, .Time))
+
+	ecs.apply(&world, &cmds)
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 2, elapsed = 3})
+	testing.expect(t, ecs.is_dirty(&world, .Time))
+}
+
+@(test)
 clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
@@ -601,8 +626,8 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	ecs.world_register_dirty(&world, .Time)
 
 	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.set_now(&world, a, .Velocity, Velocity{})
+	ecs.set(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Velocity, Velocity{})
 	ecs.dirty(&world, .Time)
 
 	// Clearing one kind leaves the others, parts and stashes alike.
@@ -610,7 +635,7 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, a, .Velocity))
 	testing.expect(t, ecs.is_dirty(&world, .Time))
-	ecs.set_now(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Position, Position{})
 	ecs.world_clear_dirty(&world, .Time)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 
@@ -620,7 +645,7 @@ clears_and_reset_cover_parts_and_stashes :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.is_dirty(&world, a, .Position))
 
 	// The reset kills a, which keeps its entry in the list, so look at the raw list.
-	ecs.set_now(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Position, Position{})
 	ecs.dirty(&world, .Time)
 	ecs.world_reset(&world)
 	position := ecs.dirty_pool_get_set(&world.dirty_pool, .Position)

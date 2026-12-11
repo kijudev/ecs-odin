@@ -5,7 +5,7 @@ import ecs "../../ecs"
 // >-------------------------------------------------------------------- Helpers
 
 attach_all :: proc(w: ^World, n: int) {
-	for i in 1 ..< n do ecs.attach_now(w, .Transform, things[i], things[parent_of(i)])
+	for i in 1 ..< n do ecs.attach(w, .Transform, things[i], things[parent_of(i)])
 }
 
 propagate :: proc(w: ^World) {
@@ -110,7 +110,7 @@ reparent_case :: proc(s: ^Sampler, n: int) -> f64 {
 
 	for timed(s, n / 10) {
 		for j in 0 ..< n / 10 {
-			if c := perm[j]; c > 0 do ecs.attach_now(&w, .Transform, things[c], things[0])
+			if c := perm[j]; c > 0 do ecs.attach(&w, .Transform, things[c], things[0])
 		}
 		ecs.world_rebuild_hierarchy(&w, .Transform)
 	}
@@ -124,7 +124,7 @@ kill_whole_case :: proc(s: ^Sampler, n: int) -> f64 {
 	make_tree(&w, n)
 	defer ecs.world_destroy(&w)
 
-	for timed(s, n) do ecs.kill_tree_now(&w, .Transform, things[0])
+	for timed(s, n) do ecs.kill_tree(&w, .Transform, things[0])
 
 	return count_alive(&w)
 }
@@ -135,7 +135,7 @@ kill_small_case :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n / 100) {
-		for j in 0 ..< n / 100 do ecs.kill_tree_now(&w, .Transform, things[perm[j]])
+		for j in 0 ..< n / 100 do ecs.kill_tree(&w, .Transform, things[perm[j]])
 	}
 
 	return count_alive(&w)
@@ -156,15 +156,15 @@ churn_case :: proc(s: ^Sampler, n: int) -> f64 {
 				c := perm[j]
 				if c == 0 do continue
 
-				if ecs.is_alive(&w, things[c]) do ecs.kill_tree_now(&w, .Transform, things[c])
+				if ecs.is_alive(&w, things[c]) do ecs.kill_tree(&w, .Transform, things[c])
 
 				parent := things[parent_of(c)]
 				if !ecs.is_alive(&w, parent) do parent = things[0]
 
 				t := ecs.spawn(&w)
-				ecs.set_now(&w, t, .Local, LOCAL)
-				ecs.set_now(&w, t, .Global, Vec2{})
-				ecs.attach_now(&w, .Transform, t, parent)
+				ecs.set(&w, t, .Local, LOCAL)
+				ecs.set(&w, t, .Global, Vec2{})
+				ecs.attach(&w, .Transform, t, parent)
 				things[c] = t
 			}
 

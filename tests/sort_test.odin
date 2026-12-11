@@ -21,7 +21,7 @@ make_world :: proc(world: ^World, allocator := context.allocator) {
 spawn_xs :: proc(world: ^World, xs: []f32) -> (things: [dynamic; 16]ecs.Thing) {
 	for x in xs {
 		thing := ecs.spawn(world)
-		ecs.set_now(world, thing, .Position, Position{x, 0})
+		ecs.set(world, thing, .Position, Position{x, 0})
 		append(&things, thing)
 	}
 	return
@@ -84,11 +84,11 @@ sort_keeps_the_set_usable :: proc(t: ^testing.T) {
 	things := spawn_xs(&world, {3, 1, 4, 0, 2})
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
-	testing.expect(t, ecs.remove_now(&world, things[3], .Position))
+	testing.expect(t, ecs.remove(&world, things[3], .Position))
 	testing.expect(t, !ecs.has_part(&world, things[3], .Position))
 	extra := ecs.spawn(&world)
-	ecs.set_now(&world, extra, .Position, Position{9, 0})
-	ecs.set_now(&world, things[1], .Position, Position{7, 0})
+	ecs.set(&world, extra, .Position, Position{9, 0})
+	ecs.set(&world, things[1], .Position, Position{7, 0})
 
 	expect_part(t, &world, extra, .Position, Position{9, 0})
 	expect_part(t, &world, things[1], .Position, Position{7, 0})
@@ -126,8 +126,8 @@ sort_zero_sized_parts_keeps_things :: proc(t: ^testing.T) {
 
 	a := ecs.spawn(&world)
 	b := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Tag)
-	ecs.set_now(&world, b, .Tag)
+	ecs.set(&world, a, .Tag)
+	ecs.set(&world, b, .Tag)
 
 	ecs.sort_parts_by_key(&world, .Tag, Tag, proc(part: Tag) -> int {return 0})
 	ecs.sort_parts_by(&world, .Tag, Tag, proc(a, b: Tag) -> bool {return false})
@@ -138,7 +138,7 @@ sort_zero_sized_parts_keeps_things :: proc(t: ^testing.T) {
 		testing.expect(t, things[0] != things[1])
 		for thing in things do testing.expect(t, thing == a || thing == b)
 	}
-	testing.expect(t, ecs.remove_now(&world, a, .Tag))
+	testing.expect(t, ecs.remove(&world, a, .Tag))
 	expect_things(t, ecs.get_things(&world, .Tag), {b})
 }
 
@@ -200,18 +200,18 @@ is_sorted_tracks_added_and_removed_parts :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.is_sorted(&world, .Position))
 
 	// Overwriting moves nothing.
-	ecs.set_now(&world, things[0], .Position, Position{0, 0})
+	ecs.set(&world, things[0], .Position, Position{0, 0})
 	testing.expect(t, ecs.is_sorted(&world, .Position))
 
 	spawn_xs(&world, {4})
 	testing.expect(t, !ecs.is_sorted(&world, .Position))
 
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
-	ecs.remove_now(&world, things[1], .Position)
+	ecs.remove(&world, things[1], .Position)
 	testing.expect(t, !ecs.is_sorted(&world, .Position))
 
 	ecs.sort_parts_by(&world, .Position, Position, position_greater)
-	ecs.kill_now(&world, things[2])
+	ecs.kill(&world, things[2])
 	testing.expect(t, !ecs.is_sorted(&world, .Position))
 }
 
@@ -226,14 +226,14 @@ sort_by_depth_orders_by_depth_then_idx :: proc(t: ^testing.T) {
 	// Spawned in idx order, attached so idx and depth disagree:
 	// e -> c -> a, e -> d, b -> f, and g outside the hierarchy.
 	a, b, c, d, e, f, g := spawn7(&world)
-	ecs.attach_now(&world, .Transform, c, e)
-	ecs.attach_now(&world, .Transform, a, c)
-	ecs.attach_now(&world, .Transform, d, e)
-	ecs.attach_now(&world, .Transform, f, b)
+	ecs.attach(&world, .Transform, c, e)
+	ecs.attach(&world, .Transform, a, c)
+	ecs.attach(&world, .Transform, d, e)
+	ecs.attach(&world, .Transform, f, b)
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
 	for thing, i in ([?]ecs.Thing{d, g, a, f, b, e, c}) {
-		ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+		ecs.set(&world, thing, .Position, Position{f32(i), 0})
 	}
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
@@ -258,11 +258,11 @@ sort_by_depth_spans_several_radix_digits :: proc(t: ^testing.T) {
 	CHAIN :: 300
 	things: [2 * CHAIN]ecs.Thing
 	for &thing in things do thing = ecs.spawn(&world)
-	for i in 0 ..< CHAIN - 1 do ecs.attach_now(&world, .Transform, things[i], things[i + 1])
+	for i in 0 ..< CHAIN - 1 do ecs.attach(&world, .Transform, things[i], things[i + 1])
 	ecs.world_rebuild_hierarchy(&world, .Transform)
 
 	// Added in reverse, so the set starts out in the opposite order.
-	#reverse for thing, i in things do ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+	#reverse for thing, i in things do ecs.set(&world, thing, .Position, Position{f32(i), 0})
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
 	// Depth 0: the chain's root, then everything outside it by idx. Then the chain, root down.
@@ -281,9 +281,9 @@ sort_by_depth_without_hierarchy_orders_by_idx :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b, c, _, _, _, _ := spawn7(&world)
-	ecs.set_now(&world, c, .Position)
-	ecs.set_now(&world, a, .Position)
-	ecs.set_now(&world, b, .Position)
+	ecs.set(&world, c, .Position)
+	ecs.set(&world, a, .Position)
+	ecs.set(&world, b, .Position)
 	ecs.sort_parts_by_depth(&world, .Position, .Transform)
 
 	want := [?]ecs.Thing{a, b, c}
@@ -360,9 +360,9 @@ query_make_ordered_walks_the_sorted_set :: proc(t: ^testing.T) {
 
 	things := spawn_xs(&world, {3, 1, 4, 0, 2})
 	// Velocity is smaller, so a plain query would walk it instead.
-	ecs.set_now(&world, things[0], .Velocity)
-	ecs.set_now(&world, things[2], .Velocity)
-	ecs.set_now(&world, things[3], .Velocity)
+	ecs.set(&world, things[0], .Velocity)
+	ecs.set(&world, things[2], .Velocity)
+	ecs.set(&world, things[3], .Velocity)
 	ecs.sort_parts_by_key(&world, .Position, Position, position_x)
 
 	query := ecs.query_make_ordered(&world, .Position, {.Position, .Velocity}, {})
@@ -435,8 +435,8 @@ sort_by_depth_with_changed_hierarchy_asserts :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world, allocator)
 	a, b, _, _, _, _, _ := spawn7(&world)
-	ecs.set_now(&world, a, .Position)
-	ecs.attach_now(&world, .Transform, a, b)
+	ecs.set(&world, a, .Position)
+	ecs.attach(&world, .Transform, a, b)
 
 	testing.expect_assert_message(
 		t,

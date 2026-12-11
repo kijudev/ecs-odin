@@ -22,7 +22,7 @@ World :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	archetype_pool: Archetype_Pool(K),
 	hierarchy_pool: Hierarchy_Pool(K),
 	dirty_pool:     Dirty_Pool(K),
-	cmd_buffer:     Cmd_Buffer(K),
+	system_cmds:    Commands(K),
 	part_pool:      Part_Pool(K),
 	stash_pool:     Stash_Pool(K),
 	system_pool:    System_Pool(K),
@@ -36,8 +36,7 @@ How to size and allocate a world. A zero field takes its default: the matching
 set of every registered hierarchy and the bits of every dirty-tracked kind. It allocates only during setup, in `world_init` and the
 `world_register_*` procs, and frees only in `world_destroy`, so an arena fits.
 `dynamic_allocator` gets everything that grows with use: the part sets and their sort scratch, the
-dirty lists and the command buffer. It
-allocates, resizes and frees during play.
+dirty lists and `system_cmds`. It allocates, resizes and frees during play.
 */
 World_Params :: struct {
 	capacity:           int,
@@ -56,14 +55,14 @@ Initializes the world, sized and allocated by `params`. See World_Params.
 
 `capacity` caps the number of things and sizes every hierarchy registered later,
 `stash_capacity` the bytes of all stashes together and `system_capacity` the scheduled systems,
-sync points included. `cmd_capacity` and `cmd_parts_capacity` are only the starting room of the
-command buffer, it grows past them.
+sync points included. `cmd_capacity` and `cmd_parts_capacity` are only the starting room of
+`system_cmds`, the commands systems record into through `stuff.cmds`; it grows past them.
 
 Asserts:
 - `capacity` is between THING_POOL_MIN_CAPACITY and THING_POOL_MAX_CAPACITY.
 - `stash_capacity` and `system_capacity` are not negative.
 - `cmd_capacity` is not negative.
-- `cmd_parts_capacity` is between 0 and CMD_BUFFER_MAX_PARTS_CAPACITY.
+- `cmd_parts_capacity` is between 0 and COMMANDS_MAX_PARTS_CAPACITY.
 */
 world_init :: proc(world: ^World($K), params := World_Params{}) {
 	params := params
@@ -71,8 +70,8 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	if params.capacity == 0 do params.capacity = THING_POOL_DEFAULT_CAPACITY
 	if params.stash_capacity == 0 do params.stash_capacity = STASH_POOL_DEFAULT_CAPACITY
 	if params.system_capacity == 0 do params.system_capacity = SYSTEM_POOL_DEFAULT_CAPACITY
-	if params.cmd_capacity == 0 do params.cmd_capacity = CMD_BUFFER_DEFAULT_CAPACITY
-	if params.cmd_parts_capacity == 0 do params.cmd_parts_capacity = CMD_BUFFER_DEFAULT_PARTS_CAPACITY
+	if params.cmd_capacity == 0 do params.cmd_capacity = COMMANDS_DEFAULT_CAPACITY
+	if params.cmd_parts_capacity == 0 do params.cmd_parts_capacity = COMMANDS_DEFAULT_PARTS_CAPACITY
 	if params.static_allocator.procedure == nil do params.static_allocator = context.allocator
 	if params.dynamic_allocator.procedure == nil do params.dynamic_allocator = context.allocator
 
@@ -89,8 +88,8 @@ world_init :: proc(world: ^World($K), params := World_Params{}) {
 	system_pool_init(&world.system_pool, params.system_capacity, params.static_allocator)
 
 	part_pool_init(&world.part_pool, params.dynamic_allocator)
-	cmd_buffer_init(
-		&world.cmd_buffer,
+	commands_init(
+		&world.system_cmds,
 		params.cmd_capacity,
 		params.cmd_parts_capacity,
 		params.dynamic_allocator,
@@ -103,7 +102,7 @@ world_destroy :: proc(world: ^World($K)) {
 	archetype_pool_destroy(&world.archetype_pool)
 	hierarchy_pool_destroy(&world.hierarchy_pool)
 	dirty_pool_destroy(&world.dirty_pool)
-	cmd_buffer_destroy(&world.cmd_buffer)
+	commands_destroy(&world.system_cmds)
 	part_pool_destroy(&world.part_pool)
 	stash_pool_destroy(&world.stash_pool)
 	system_pool_destroy(&world.system_pool)
@@ -112,15 +111,15 @@ world_destroy :: proc(world: ^World($K)) {
 }
 
 /*
-Kills every thing, empties every hierarchy, zeroes every stash and drops the commands recorded with
-the `_later` procs without applying them. Registrations and scheduled systems are kept.
+Kills every thing, empties every hierarchy, zeroes every stash and drops the commands systems
+recorded into `system_cmds` without applying them. Registrations and scheduled systems are kept.
 */
 world_reset :: proc(world: ^World($K)) {
 	thing_pool_reset(&world.thing_pool)
 	archetype_pool_reset(&world.archetype_pool)
 	hierarchy_pool_reset(&world.hierarchy_pool)
 	dirty_pool_reset(&world.dirty_pool)
-	cmd_buffer_reset(&world.cmd_buffer)
+	commands_reset(&world.system_cmds)
 	part_pool_reset(&world.part_pool)
 	stash_pool_reset(&world.stash_pool)
 }
@@ -155,8 +154,8 @@ world_spawn :: proc(world: ^World($K)) -> Thing {
 	return thing_pool_spawn(&world.thing_pool)
 }
 
-/* See kill_now. */
-world_kill_now :: proc(world: ^World($K), thing: Thing) -> bool {
+/* See kill. */
+world_kill :: proc(world: ^World($K), thing: Thing) -> bool {
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return false
 
 	for kind in archetype_pool_get(&world.archetype_pool, thing) {
@@ -170,8 +169,8 @@ world_kill_now :: proc(world: ^World($K), thing: Thing) -> bool {
 	return true
 }
 
-/* See kill_tree_now. */
-world_kill_tree_now :: proc(world: ^World($K), kind: K, thing: Thing) -> bool {
+/* See kill_tree. */
+world_kill_tree :: proc(world: ^World($K), kind: K, thing: Thing) -> bool {
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return false
 
@@ -186,11 +185,11 @@ world_kill_tree_now :: proc(world: ^World($K), kind: K, thing: Thing) -> bool {
 		if cur == thing do break
 
 		parent := hierarchy_set_parent(set, cur)
-		world_kill_now(world, cur)
+		world_kill(world, cur)
 		cur = parent
 	}
 
-	world_kill_now(world, thing)
+	world_kill(world, thing)
 	return true
 }
 
@@ -271,13 +270,13 @@ world_count_parts :: proc(world: ^World($K), kind: K) -> int {
 	return part_pool_count_parts(&world.part_pool, kind)
 }
 
-/* See set_now. */
-world_set_zero_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+/* See set. */
+world_set_zero :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return set_raw(world, thing, kind, nil)
 }
 
-/* See set_now. */
-world_set_value_now :: proc(
+/* See set. */
+world_set_value :: proc(
 	world: ^World($K),
 	thing: Thing,
 	kind: K,
@@ -291,8 +290,8 @@ world_set_value_now :: proc(
 	return set_raw(world, thing, kind, &part)
 }
 
-/* See remove_now. */
-world_remove_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+/* See remove. */
+world_remove :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	if !part_pool_remove(&world.part_pool, thing, kind) do return false
 
 	archetype_pool_remove(&world.archetype_pool, thing, kind)
@@ -347,10 +346,10 @@ Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
 For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
 that grows to the most things marked between clears. Writes the world does itself mark a thing:
-`set_now` and the applied `set_later`. Writes through a pointer from `write_part` or `write_parts`
-mark nothing, call `dirty` for those.
+`set`, applied or not. Writes through a pointer from `write_part` or `write_parts` mark nothing,
+call `dirty` for those.
 
-For a stash, it is one flag, set by `dirty`. Costs nothing.
+For a stash, it is one flag, set by `dirty` and by `set_stash`. Costs nothing.
 
 Asserts:
 - `kind` is a registered part or stash.
@@ -475,6 +474,19 @@ world_write_stash :: proc(world: ^World($K), kind: K, $T: typeid) -> ^T {
 	return stash_pool_get(&world.stash_pool, kind, T)
 }
 
+/* See set_stash. */
+world_set_stash :: proc(
+	world: ^World($K),
+	kind: K,
+	stash: $T,
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	stash_pool_assert_type(&world.stash_pool, kind, T)
+	stash := stash
+	set_stash_raw(world, kind, &stash)
+}
+
 // >------------------------------------------------------------ World Hierarchy
 
 /*
@@ -495,8 +507,8 @@ world_is_hierarchy_registered :: proc(world: ^World($K), kind: K) -> bool {
 	return hierarchy_pool_is_registered(&world.hierarchy_pool, kind)
 }
 
-/* See attach_now. */
-world_attach_now :: proc(world: ^World($K), kind: K, child, parent: Thing) -> bool {
+/* See attach. */
+world_attach :: proc(world: ^World($K), kind: K, child, parent: Thing) -> bool {
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, child) do return false
 	if !thing_pool_is_alive(&world.thing_pool, parent) do return false
@@ -505,8 +517,8 @@ world_attach_now :: proc(world: ^World($K), kind: K, child, parent: Thing) -> bo
 	return true
 }
 
-/* See detach_now. */
-world_detach_now :: proc(world: ^World($K), kind: K, child: Thing) -> bool {
+/* See detach. */
+world_detach :: proc(world: ^World($K), kind: K, child: Thing) -> bool {
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, child) do return false
 
@@ -609,98 +621,61 @@ world_rebuild_hierarchies :: proc(world: ^World($K)) {
 
 // >------------------------------------------------------------- World Commands
 
-/* See kill_later. */
-world_kill_later :: proc(world: ^World($K), thing: Thing) {
-	if thing == THING_NIL do return
-	cmd_buffer_record_kill(&world.cmd_buffer, thing)
-}
-
-/* See kill_tree_later. */
-world_kill_tree_later :: proc(world: ^World($K), kind: K, thing: Thing) {
-	hierarchy_pool_assert_registered(&world.hierarchy_pool, kind)
-	if thing == THING_NIL do return
-
-	cmd_buffer_record_kill_tree(&world.cmd_buffer, kind, thing)
-}
-
-/* See attach_later. */
-world_attach_later :: proc(world: ^World($K), kind: K, child, parent: Thing) {
-	hierarchy_pool_assert_registered(&world.hierarchy_pool, kind)
-	if child == THING_NIL || parent == THING_NIL do return
-
-	fmt.assertf(
-		child.idx != parent.idx,
-		"Hierarchy thing %v can't be attached to itself.",
-		child.idx,
-	)
-	cmd_buffer_record_link(&world.cmd_buffer, kind, child, parent)
-}
-
-/* See detach_later. */
-world_detach_later :: proc(world: ^World($K), kind: K, child: Thing) {
-	hierarchy_pool_assert_registered(&world.hierarchy_pool, kind)
-	if child == THING_NIL do return
-
-	cmd_buffer_record_link(&world.cmd_buffer, kind, child, THING_NIL)
-}
-
-/* See set_later. */
-world_set_zero_later :: proc(world: ^World($K), thing: Thing, kind: K) {
-	part_pool_assert_registered(&world.part_pool, kind)
-	if thing == THING_NIL do return
-
-	cmd_buffer_record_set(&world.cmd_buffer, thing, kind)
-}
-
-/* See set_later. */
-world_set_value_later :: proc(
-	world: ^World($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	part_pool_assert_type(&world.part_pool, kind, T)
-	if thing == THING_NIL do return
-
-	part := part
-	cmd_buffer_record_set(&world.cmd_buffer, thing, kind, &part, size_of(T))
-}
-
-/* See remove_later. */
-world_remove_later :: proc(world: ^World($K), thing: Thing, kind: K) {
-	part_pool_assert_registered(&world.part_pool, kind)
-	if thing == THING_NIL do return
-
-	cmd_buffer_record_remove(&world.cmd_buffer, thing, kind)
-}
-
-/* Counts the commands recorded with the `_later` procs and not applied yet. */
-world_count_cmds :: proc(world: ^World($K)) -> int {
-	return len(world.cmd_buffer.cmds)
-}
-
 /*
-Applies the commands recorded with the `_later` procs in record order, then clears them.
-*/
-world_apply :: proc(world: ^World($K)) {
-	apply_cmds(world, &world.cmd_buffer)
-	cmd_buffer_reset(&world.cmd_buffer)
-}
-
-/*
-Applies a buffer recorded outside the world in record order. The buffer is left untouched, so
-it can be applied to several worlds; resetting it is up to the caller.
+Applies the commands in record order. They are left untouched, so they can be applied
+to several worlds; resetting them is up to the caller.
 
 Asserts:
-- `buffer` is not the world's own buffer, use `world_apply` for that.
-- every part kind in the buffer is a registered part, and recorded values match its type's size.
-- every hierarchy kind in the buffer is a registered hierarchy.
+- every part and stash kind in the commands is registered, and the recorded values match its type.
+- every hierarchy kind in the commands is a registered hierarchy.
 */
-world_apply_buffer :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
-	assert(buffer != &world.cmd_buffer, "Use world_apply to apply the world's own buffer.")
-	apply_cmds(world, buffer)
+world_apply :: proc(world: ^World($K), commands: ^Commands(K)) {
+	for cmd in commands.cmds {
+		switch c in cmd {
+		case Cmd_Kill:
+			world_kill(world, c.thing)
+
+		case Cmd_Set(K):
+			part: rawptr
+			if c.size > 0 {
+				part_pool_assert_registered(&world.part_pool, c.kind)
+				assert_cmd_type(
+					world.part_pool.types[c.kind],
+					world.part_pool.sets[c.kind].part_size,
+					c.size,
+					c.type,
+				)
+				part = raw_data(commands_get_bytes(commands, c.offset, c.size))
+			}
+
+			set_raw(world, c.thing, c.kind, part)
+
+		case Cmd_Remove(K):
+			world_remove(world, c.thing, c.kind)
+
+		case Cmd_Link(K):
+			if c.parent == THING_NIL {
+				world_detach(world, c.kind, c.child)
+				continue
+			}
+
+			set := hierarchy_pool_get_set(&world.hierarchy_pool, c.kind)
+			if !thing_pool_is_alive(&world.thing_pool, c.child) do continue
+			if !thing_pool_is_alive(&world.thing_pool, c.parent) do continue
+			if !hierarchy_set_can_attach(set, c.child, c.parent) do continue
+
+			hierarchy_set_attach(set, c.child, c.parent)
+
+		case Cmd_Kill_Tree(K):
+			world_kill_tree(world, c.kind, c.thing)
+
+		case Cmd_Set_Stash(K):
+			stash_pool_assert_registered(&world.stash_pool, c.kind)
+			type := world.stash_pool.types[c.kind]
+			assert_cmd_type(type, type_info_of(type).size, c.size, c.type)
+			set_stash_raw(world, c.kind, raw_data(commands_get_bytes(commands, c.offset, c.size)))
+		}
+	}
 }
 
 // >-------------------------------------------------------------- World Systems
@@ -755,8 +730,8 @@ world_schedule_barrier :: proc(world: ^World($K), name: string) {
 }
 
 /*
-Schedules a sync point that applies the commands recorded so far with `world_apply`, so systems
-scheduled after it see them. See world_schedule_exclusive.
+Schedules a sync point that applies the commands systems recorded so far into `stuff.cmds`, then
+resets them, so systems scheduled after it see them. See world_schedule_exclusive.
 
 Asserts:
 - `name` is not empty.
@@ -798,42 +773,11 @@ set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> bool 
 	return true
 }
 
+/* Overwrites the stash and marks it dirty if `kind` is tracked. */
 @(private = "file")
-apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
-	for cmd in buffer.cmds {
-		switch c in cmd {
-		case Cmd_Kill:
-			world_kill_now(world, c.thing)
-
-		case Cmd_Set(K):
-			part: rawptr
-			if c.size > 0 {
-				assert_cmd_size(world, c.kind, c.size)
-				part = raw_data(cmd_buffer_get_bytes(buffer, c.offset, c.size))
-			}
-
-			set_raw(world, c.thing, c.kind, part)
-
-		case Cmd_Remove(K):
-			world_remove_now(world, c.thing, c.kind)
-
-		case Cmd_Link(K):
-			if c.parent == THING_NIL {
-				world_detach_now(world, c.kind, c.child)
-				continue
-			}
-
-			set := hierarchy_pool_get_set(&world.hierarchy_pool, c.kind)
-			if !thing_pool_is_alive(&world.thing_pool, c.child) do continue
-			if !thing_pool_is_alive(&world.thing_pool, c.parent) do continue
-			if !hierarchy_set_can_attach(set, c.child, c.parent) do continue
-
-			hierarchy_set_attach(set, c.child, c.parent)
-
-		case Cmd_Kill_Tree(K):
-			world_kill_tree_now(world, c.kind, c.thing)
-		}
-	}
+set_stash_raw :: proc(world: ^World($K), kind: K, stash: rawptr) {
+	stash_pool_set_raw(&world.stash_pool, kind, stash)
+	if kind in world.dirty_pool.stash_registered do dirty_pool_get_stash(&world.dirty_pool, kind)^ = true
 }
 
 /* Marks the thing dirty after a write of `kind`, if it is tracked. Needs the thing to have the part. */
@@ -860,12 +804,21 @@ assert_kind_free :: proc(world: ^World($K), kind: K, loc := #caller_location) {
 }
 
 @(private = "file")
-assert_cmd_size :: proc(world: ^World($K), kind: K, size: Cmd_Size) {
-	part_pool_assert_registered(&world.part_pool, kind)
-	assert(
-		int(size) == world.part_pool.sets[kind].part_size,
-		"Command part size does not match the registered part type.",
+assert_cmd_type :: proc(registered: typeid, registered_size: int, size: Cmd_Size, type: Cmd_Type) {
+	fmt.assertf(
+		int(size) == registered_size,
+		"Command value of %v bytes does not match the registered %v.",
+		size,
+		registered,
 	)
+	when !ODIN_DISABLE_ASSERT {
+		fmt.assertf(
+			type.id == nil || type.id == registered,
+			"Command value is a %v, not the registered %v.",
+			type.id,
+			registered,
+		)
+	}
 }
 
 @(private = "file")
@@ -873,5 +826,6 @@ barrier_system :: proc(stuff: Stuff($K)) {}
 
 @(private = "file")
 apply_system :: proc(stuff: Stuff($K)) {
-	world_apply(stuff.world)
+	world_apply(stuff.world, stuff.cmds)
+	commands_reset(stuff.cmds)
 }

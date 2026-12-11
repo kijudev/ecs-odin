@@ -42,16 +42,16 @@ query_yields_things_with_all_and_none_of_without :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	pv := ecs.spawn(&world)
-	ecs.set_now(&world, pv, .Position, Position{})
-	ecs.set_now(&world, pv, .Velocity, Velocity{})
+	ecs.set(&world, pv, .Position, Position{})
+	ecs.set(&world, pv, .Velocity, Velocity{})
 
 	p := ecs.spawn(&world)
-	ecs.set_now(&world, p, .Position, Position{})
+	ecs.set(&world, p, .Position, Position{})
 
 	pvt := ecs.spawn(&world)
-	ecs.set_now(&world, pvt, .Position, Position{})
-	ecs.set_now(&world, pvt, .Velocity, Velocity{})
-	ecs.set_now(&world, pvt, .Tag)
+	ecs.set(&world, pvt, .Position, Position{})
+	ecs.set(&world, pvt, .Velocity, Velocity{})
+	ecs.set(&world, pvt, .Tag)
 
 	query := ecs.query_make(&world, {.Position, .Velocity}, {.Tag})
 	things := collect(&query)
@@ -68,11 +68,11 @@ query_starts_from_the_smallest_set :: proc(t: ^testing.T) {
 
 	for _ in 0 ..< 4 {
 		thing := ecs.spawn(&world)
-		ecs.set_now(&world, thing, .Position, Position{})
+		ecs.set(&world, thing, .Position, Position{})
 	}
 	only := ecs.spawn(&world)
-	ecs.set_now(&world, only, .Position, Position{})
-	ecs.set_now(&world, only, .Velocity, Velocity{})
+	ecs.set(&world, only, .Position, Position{})
+	ecs.set(&world, only, .Velocity, Velocity{})
 
 	// Position comes first in Kind, so picking it means the sizes were ignored.
 	query := ecs.query_make(&world, {.Position, .Velocity}, {})
@@ -93,9 +93,9 @@ query_reads_the_right_part_when_sets_differ_in_order :: proc(t: ^testing.T) {
 	things: [8]ecs.Thing
 	for &thing, i in things {
 		thing = ecs.spawn(&world)
-		ecs.set_now(&world, thing, .Position, Position{f32(i), 0})
+		ecs.set(&world, thing, .Position, Position{f32(i), 0})
 	}
-	#reverse for thing, i in things do ecs.set_now(&world, thing, .Velocity, Velocity{f32(i) + 100, 0})
+	#reverse for thing, i in things do ecs.set(&world, thing, .Velocity, Velocity{f32(i) + 100, 0})
 
 	visited := 0
 	query := ecs.query_make(&world, {.Position, .Velocity}, {})
@@ -116,7 +116,7 @@ query_iter_clears_thing_when_done :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.spawn(&world)
-	ecs.set_now(&world, thing, .Position, Position{})
+	ecs.set(&world, thing, .Position, Position{})
 
 	query := ecs.query_make(&world, {.Position}, {})
 	got, ok := ecs.iter(&query)
@@ -137,8 +137,8 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{})
-	ecs.set_now(&world, a, .Velocity, Velocity{})
+	ecs.set(&world, a, .Position, Position{})
+	ecs.set(&world, a, .Velocity, Velocity{})
 
 	// Equal sizes, so the first kind in include wins.
 	query := ecs.query_make(&world, {.Position, .Velocity}, {})
@@ -151,11 +151,11 @@ query_refresh_starts_over_and_picks_the_set_again :: proc(t: ^testing.T) {
 
 	// Position grows past Velocity, so the refreshed query switches sets.
 	b := ecs.spawn(&world)
-	ecs.set_now(&world, b, .Position, Position{})
-	ecs.set_now(&world, b, .Velocity, Velocity{})
+	ecs.set(&world, b, .Position, Position{})
+	ecs.set(&world, b, .Velocity, Velocity{})
 	for _ in 0 ..< 2 {
 		thing := ecs.spawn(&world)
-		ecs.set_now(&world, thing, .Position, Position{})
+		ecs.set(&world, thing, .Position, Position{})
 	}
 
 	ecs.query_reset(&query)
@@ -173,10 +173,10 @@ query_single_include_still_excludes :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	kept := ecs.spawn(&world)
-	ecs.set_now(&world, kept, .Position, Position{})
+	ecs.set(&world, kept, .Position, Position{})
 	tagged := ecs.spawn(&world)
-	ecs.set_now(&world, tagged, .Position, Position{})
-	ecs.set_now(&world, tagged, .Tag)
+	ecs.set(&world, tagged, .Position, Position{})
+	ecs.set(&world, tagged, .Tag)
 
 	query := ecs.query_make(&world, {.Position}, {.Tag})
 	things := collect(&query)
@@ -193,11 +193,11 @@ query_has_and_get_part_read_the_current_thing :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a := ecs.spawn(&world)
-	ecs.set_now(&world, a, .Position, Position{1, 2})
-	ecs.set_now(&world, a, .Tag)
+	ecs.set(&world, a, .Position, Position{1, 2})
+	ecs.set(&world, a, .Tag)
 
 	b := ecs.spawn(&world)
-	ecs.set_now(&world, b, .Position, Position{3, 4})
+	ecs.set(&world, b, .Position, Position{3, 4})
 
 	query := ecs.query_make(&world, {.Position}, {})
 	for thing in ecs.iter(&query) {
@@ -229,14 +229,14 @@ build_tree :: proc(world: ^World) -> (a, b, c, d, e, f, g: ecs.Thing) {
 	a, b, c, d = ecs.spawn(world), ecs.spawn(world), ecs.spawn(world), ecs.spawn(world)
 	e, f, g = ecs.spawn(world), ecs.spawn(world), ecs.spawn(world)
 
-	ecs.attach_now(world, .Transform, b, a)
-	ecs.attach_now(world, .Transform, c, b)
-	ecs.attach_now(world, .Transform, d, b)
-	ecs.attach_now(world, .Transform, g, a)
-	ecs.attach_now(world, .Transform, f, e)
+	ecs.attach(world, .Transform, b, a)
+	ecs.attach(world, .Transform, c, b)
+	ecs.attach(world, .Transform, d, b)
+	ecs.attach(world, .Transform, g, a)
+	ecs.attach(world, .Transform, f, e)
 
 	for thing in ([]ecs.Thing{a, c, d, e, f, g}) {
-		ecs.set_now(world, thing, .Position, Position{f32(thing.idx), 0})
+		ecs.set(world, thing, .Position, Position{f32(thing.idx), 0})
 	}
 
 	ecs.world_rebuild_hierarchy(world, .Transform)
@@ -263,7 +263,7 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, _, c, d, e, f, g := build_tree(&world)
-	ecs.set_now(&world, d, .Tag)
+	ecs.set(&world, d, .Tag)
 
 	// b has no Position and d is excluded, the children of b are still visited.
 	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {.Tag})
@@ -271,7 +271,7 @@ hierarchy_query_walks_pre_order_and_filters :: proc(t: ^testing.T) {
 
 	// A thing with the parts but outside the hierarchy is never visited.
 	outside := ecs.spawn(&world)
-	ecs.set_now(&world, outside, .Position, Position{})
+	ecs.set(&world, outside, .Position, Position{})
 	ecs.hierarchy_query_reset(&query)
 	expect_collected(t, &query, {a, c, g, e, f})
 }
@@ -286,7 +286,7 @@ hierarchy_query_make_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world, allocator)
 	_, _, c, _, _, _, _ := build_tree(&world)
-	ecs.kill_now(&world, c)
+	ecs.kill(&world, c)
 
 	testing.expect_assert_message(
 		t,
@@ -307,7 +307,7 @@ hierarchy_query_reset_asserts_when_hierarchy_changed :: proc(t: ^testing.T) {
 	make_world(&world, allocator)
 	_, _, _, _, _, _, g := build_tree(&world)
 	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
-	ecs.attach_now(&world, .Transform, ecs.spawn(&world), g)
+	ecs.attach(&world, .Transform, ecs.spawn(&world), g)
 
 	testing.expect_assert_message(
 		t,
@@ -365,7 +365,7 @@ hierarchy_query_skips_subtrees :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	a, b, _, _, e, _, g := build_tree(&world)
-	ecs.set_now(&world, b, .Position, Position{})
+	ecs.set(&world, b, .Position, Position{})
 
 	things: [dynamic; 16]ecs.Thing
 	query := ecs.hierarchy_query_make(&world, .Transform, {.Position}, {})
@@ -442,7 +442,7 @@ query_get_part_without_current_thing_asserts :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world, allocator)
 	thing := ecs.spawn(&world)
-	ecs.set_now(&world, thing, .Position, Position{1, 2})
+	ecs.set(&world, thing, .Position, Position{1, 2})
 
 	// Made but never advanced, so there is no current thing yet.
 	query := ecs.query_make(&world, {.Position}, {})
@@ -462,7 +462,7 @@ query_get_part_missing_on_current_thing_asserts :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world, allocator)
 	thing := ecs.spawn(&world)
-	ecs.set_now(&world, thing, .Position, Position{1, 2})
+	ecs.set(&world, thing, .Position, Position{1, 2})
 
 	query := ecs.query_make(&world, {.Position}, {})
 	_, ok := ecs.iter(&query)

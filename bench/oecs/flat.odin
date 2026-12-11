@@ -22,7 +22,7 @@ kill :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.kill_now(&w, t)
+		for t in things do ecs.kill(&w, t)
 	}
 
 	return count_alive(&w)
@@ -33,9 +33,14 @@ kill_later :: proc(s: ^Sampler, n: int) -> f64 {
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
 
+	cmds: ecs.Commands(Kind)
+	ecs.commands_init(&cmds)
+	defer ecs.commands_destroy(&cmds)
+
 	for timed(s, n) {
-		for t in things do ecs.kill_later(&w, t)
-		ecs.world_apply(&w)
+		for t in things do ecs.kill(&cmds, t)
+		ecs.apply(&w, &cmds)
+		ecs.commands_reset(&cmds)
 	}
 
 	return count_alive(&w)
@@ -49,7 +54,7 @@ add_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.set_now(&w, t, .Tag)
+		for t in things do ecs.set(&w, t, .Tag)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -60,9 +65,14 @@ add_tag_later :: proc(s: ^Sampler, n: int) -> f64 {
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
 
+	cmds: ecs.Commands(Kind)
+	ecs.commands_init(&cmds)
+	defer ecs.commands_destroy(&cmds)
+
 	for timed(s, n) {
-		for t in things do ecs.set_later(&w, t, .Tag)
-		ecs.world_apply(&w)
+		for t in things do ecs.set(&cmds, t, .Tag)
+		ecs.apply(&w, &cmds)
+		ecs.commands_reset(&cmds)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -72,10 +82,10 @@ remove_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for t in things do ecs.set_now(&w, t, .Tag)
+	for t in things do ecs.set(&w, t, .Tag)
 
 	for timed(s, n) {
-		for t in things do ecs.remove_now(&w, t, .Tag)
+		for t in things do ecs.remove(&w, t, .Tag)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -88,7 +98,7 @@ add_d :: proc(s: ^Sampler, n: int) -> f64 {
 	spawn(&w, n, {.A, .B, .C})
 
 	for timed(s, n) {
-		for t in things do ecs.set_now(&w, t, .D, PART)
+		for t in things do ecs.set(&w, t, .D, PART)
 	}
 
 	return sum_x(&w, .D)
@@ -100,7 +110,7 @@ remove_d :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.remove_now(&w, t, .D)
+		for t in things do ecs.remove(&w, t, .D)
 	}
 
 	return f64(ecs.count_parts(&w, .D))
@@ -134,7 +144,7 @@ exclude :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for i := 0; i < n; i += 2 do ecs.set_now(&w, things[i], .Tag)
+	for i := 0; i < n; i += 2 do ecs.set(&w, things[i], .Tag)
 
 	for repeated(s, n) do query(&w, {.A, .B}, {.Tag})
 
@@ -252,7 +262,7 @@ alive :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for i := 0; i < n; i += 2 do ecs.kill_now(&w, things[i])
+	for i := 0; i < n; i += 2 do ecs.kill(&w, things[i])
 
 	count: f64
 	for repeated(s, n) {
@@ -271,14 +281,14 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 	per := n / FRAMES
 	first := frame * per
 
-	for j in first ..< first + per do ecs.kill_now(w, things[perm[j]])
+	for j in first ..< first + per do ecs.kill(w, things[perm[j]])
 
 	for j in first ..< first + per {
 		t := ecs.spawn(w)
-		ecs.set_now(w, t, .A, PART)
-		ecs.set_now(w, t, .B, PART)
-		ecs.set_now(w, t, .C, PART)
-		ecs.set_now(w, t, .D, PART)
+		ecs.set(w, t, .A, PART)
+		ecs.set(w, t, .B, PART)
+		ecs.set(w, t, .C, PART)
+		ecs.set(w, t, .D, PART)
 		things[perm[j]] = t
 	}
 
@@ -321,9 +331,9 @@ churn_tag :: proc(s: ^Sampler, n: int) -> f64 {
 			first := frame % 10 * per
 			last := (frame + 9) % 10 * per
 			if frame > 0 {
-				for j in last ..< last + per do ecs.remove_now(&w, things[perm[j]], .Tag)
+				for j in last ..< last + per do ecs.remove(&w, things[perm[j]], .Tag)
 			}
-			for j in first ..< first + per do ecs.set_now(&w, things[perm[j]], .Tag)
+			for j in first ..< first + per do ecs.set(&w, things[perm[j]], .Tag)
 
 			query(&w, {.A, .B}, {.Tag})
 		}

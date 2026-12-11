@@ -90,14 +90,14 @@ setup :: proc(w: ^World) {
 
 seed :: proc(w: ^World) {
 	ball := ecs.spawn(w)
-	ecs.set_now(w, ball, .Position, Position{0, 100})
-	ecs.set_now(w, ball, .Velocity, Velocity{2, 0})
-	ecs.set_now(w, ball, .Health, Health{10})
+	ecs.set(w, ball, .Position, Position{0, 100})
+	ecs.set(w, ball, .Velocity, Velocity{2, 0})
+	ecs.set(w, ball, .Health, Health{10})
 
 	sick := ecs.spawn(w)
-	ecs.set_now(w, sick, .Position, Position{5, 5})
-	ecs.set_now(w, sick, .Health, Health{3})
-	ecs.set_now(w, sick, .Poisoned)
+	ecs.set(w, sick, .Position, Position{5, 5})
+	ecs.set(w, sick, .Health, Health{3})
+	ecs.set(w, sick, .Poisoned)
 }
 
 // >-------------------------------------------------------------------- Systems
@@ -142,7 +142,7 @@ system_reap :: proc(stuff: Stuff) {
 	query := ecs.query_make(stuff, {.Health}, {})
 	for thing in ecs.iter(&query) {
 		if ecs.get_part(&query, .Health, Health).value <= 0 {
-			ecs.kill_later(stuff, thing)
+			ecs.kill(stuff.cmds, thing)
 		}
 	}
 }

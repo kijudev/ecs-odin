@@ -18,6 +18,7 @@ PART_SET_PAGE_BITS :: 14
 PART_SET_PAGE_SIZE :: 1 << PART_SET_PAGE_BITS
 PART_SET_PAGE_COUNT :: THING_IDX_COUNT / PART_SET_PAGE_SIZE
 PART_SET_MAX_CAPACITY :: THING_IDX_COUNT
+
 /* The bits a dense slot takes, enough for PART_SET_MAX_CAPACITY. */
 PART_SET_SLOT_BITS :: THING_IDX_BITS
 
@@ -41,13 +42,13 @@ STASH_POOL_DEFAULT_CAPACITY :: 1 << 16
 // >------------------------------------------------------------------------ Cmd
 
 /* The most bytes of parts a buffer holds between resets. */
-CMD_BUFFER_MAX_PARTS_CAPACITY :: int(max(Cmd_Offset))
+COMMANDS_MAX_PARTS_CAPACITY :: int(max(Cmd_Offset))
 
-/* The largest part `cmd_buffer_record_set` accepts, in bytes. */
-CMD_BUFFER_MAX_PART_SIZE :: int(max(Cmd_Size))
+/* The largest value `Commands` accept, in bytes. */
+COMMANDS_MAX_PART_SIZE :: int(max(Cmd_Size))
 
-CMD_BUFFER_DEFAULT_CAPACITY :: 1 << 8
-CMD_BUFFER_DEFAULT_PARTS_CAPACITY :: 1 << 12
+COMMANDS_DEFAULT_CAPACITY :: 1 << 8
+COMMANDS_DEFAULT_PARTS_CAPACITY :: 1 << 12
 
 // >--------------------------------------------------------------------- System
 
