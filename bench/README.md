@@ -103,4 +103,4 @@ children per node. Every entity has a local and a global position.
   result: when one run is under 50 µs, they repeat inside a sample.
 - Every allocation goes through glibc `malloc` and is counted, for all three libraries.
 - Builds: `clang++ -O3 -DNDEBUG`, `odin -o:speed -disable-assert -no-bounds-check`. Nothing is
-  reserved up front, except the oecs world, which must be sized: capacity is N + 1.
+  reserved up front, except the oecs world, which must be sized: `thing_capacity` is N + 1.

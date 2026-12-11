@@ -119,7 +119,7 @@ init_test_world :: proc(world: ^World, allocator := context.allocator) {
 	ecs.world_init(
 		world,
 		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
+			thing_capacity = ecs.THING_POOL_MIN_CAPACITY,
 			stash_capacity = 512,
 			static_allocator = allocator,
 			dynamic_allocator = allocator,

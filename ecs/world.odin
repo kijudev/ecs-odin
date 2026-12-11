@@ -38,7 +38,7 @@ set of every registered hierarchy and the bits of every dirty-tracked kind. It a
 dirty lists. It allocates, resizes and frees during play.
 */
 World_Params :: struct {
-	capacity:          int,
+	thing_capacity:    int,
 	stash_capacity:    int,
 	system_capacity:   int,
 	static_allocator:  mem.Allocator,
@@ -50,29 +50,29 @@ World_Params :: struct {
 /*
 Initializes the world, sized and allocated by `params`. See World_Params.
 
-`capacity` caps the number of things and sizes every hierarchy registered later,
+`thing_capacity` caps the number of things and sizes every hierarchy registered later,
 `stash_capacity` the bytes of all stashes together and `system_capacity` the scheduled systems,
 sync points included.
 
 Asserts:
-- `capacity` is between THING_POOL_MIN_CAPACITY and THING_POOL_MAX_CAPACITY.
+- `thing_capacity` is between THING_POOL_MIN_CAPACITY and THING_POOL_MAX_CAPACITY.
 - `stash_capacity` and `system_capacity` are not negative.
 */
 world_init :: proc(world: ^World($K), params := World_Params{}) {
 	params := params
 
-	if params.capacity == 0 do params.capacity = THING_POOL_DEFAULT_CAPACITY
+	if params.thing_capacity == 0 do params.thing_capacity = THING_POOL_DEFAULT_CAPACITY
 	if params.stash_capacity == 0 do params.stash_capacity = STASH_POOL_DEFAULT_CAPACITY
 	if params.system_capacity == 0 do params.system_capacity = SYSTEM_POOL_DEFAULT_CAPACITY
 	if params.static_allocator.procedure == nil do params.static_allocator = context.allocator
 	if params.dynamic_allocator.procedure == nil do params.dynamic_allocator = context.allocator
 
-	thing_pool_init(&world.thing_pool, params.capacity, params.static_allocator)
-	archetype_pool_init(&world.archetype_pool, params.capacity, params.static_allocator)
-	hierarchy_pool_init(&world.hierarchy_pool, params.capacity, params.static_allocator)
+	thing_pool_init(&world.thing_pool, params.thing_capacity, params.static_allocator)
+	archetype_pool_init(&world.archetype_pool, params.thing_capacity, params.static_allocator)
+	hierarchy_pool_init(&world.hierarchy_pool, params.thing_capacity, params.static_allocator)
 	dirty_pool_init(
 		&world.dirty_pool,
-		params.capacity,
+		params.thing_capacity,
 		params.static_allocator,
 		params.dynamic_allocator,
 	)
@@ -329,7 +329,7 @@ world_sort_parts_by :: proc(world: ^World($K), kind: K, $T: typeid, less: proc(a
 /*
 Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
-For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
+For a part, it tracks which things had it written. Costs `thing_capacity / 8` bytes up front plus a list
 that grows to the most things marked between clears. Writes the world does itself mark a thing:
 `set`, applied or not. Writes through a pointer from `write_part` or `write_parts` mark nothing,
 call `dirty` for those.

@@ -34,7 +34,7 @@ static_allocator_is_only_used_in_setup_and_destroy :: proc(t: ^testing.T) {
 	ecs.world_init(
 		&world,
 		{
-			capacity = ecs.THING_POOL_MIN_CAPACITY,
+			thing_capacity = ecs.THING_POOL_MIN_CAPACITY,
 			static_allocator = mem.tracking_allocator(&static_track),
 			dynamic_allocator = mem.tracking_allocator(&dynamic_track),
 		},

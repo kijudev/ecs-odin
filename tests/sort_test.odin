@@ -248,7 +248,7 @@ sort_by_depth_orders_by_depth_then_idx :: proc(t: ^testing.T) {
 @(test)
 sort_by_depth_spans_several_radix_digits :: proc(t: ^testing.T) {
 	world: World
-	ecs.world_init(&world, {capacity = 1024})
+	ecs.world_init(&world, {thing_capacity = 1024})
 	defer ecs.world_destroy(&world)
 	ecs.world_register_part(&world, .Position, Position)
 	ecs.world_register_hierarchy(&world, .Transform)

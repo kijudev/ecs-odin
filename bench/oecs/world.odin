@@ -37,7 +37,7 @@ things: []Thing
 // >---------------------------------------------------------------------- Setup
 
 make_world :: proc(w: ^World, n: int, hierarchy := false) {
-	ecs.world_init(w, {capacity = max(n + 1, ecs.THING_POOL_MIN_CAPACITY)})
+	ecs.world_init(w, {thing_capacity = max(n + 1, ecs.THING_POOL_MIN_CAPACITY)})
 	ecs.world_register_part(w, .A, Part)
 	ecs.world_register_part(w, .B, Part)
 	ecs.world_register_part(w, .C, Part)

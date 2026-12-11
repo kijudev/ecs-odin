@@ -12,7 +12,7 @@ caps `K` at 128 kinds.
 
 ```odin
 world: ecs.World(Kind)
-ecs.world_init(&world, {capacity = 1024})
+ecs.world_init(&world, {thing_capacity = 1024})
 ecs.world_register_part(&world, .Position, Position)
 
 thing := ecs.spawn(&world)
@@ -279,7 +279,7 @@ instead.
 
 # Memory
 
-`N` is `capacity` (default 65536), `B` is `size_of(bit_set[K])`. Nothing shrinks; only
+`N` is `thing_capacity` (default 65536), `B` is `size_of(bit_set[K])`. Nothing shrinks; only
 `world_destroy` frees.
 
 - `static_allocator`: everything sized at setup, allocated in `world_init` and `world_register_*`,
