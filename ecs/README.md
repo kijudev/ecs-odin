@@ -10,47 +10,38 @@ There are only three cases:
 - **Out of memory**: `panic`. No proc returns an allocator error. If that matters, size the pools
   up front or pass an allocator that can't fail.
 
-# Handles
+# Things
 
-`Handle($T)` is an opaque, typed handle. It wraps a `u32` bit field with two parts: 20-bit `idx`
-and a 12-bit `gen` counter. `T` is only a tag, so `Handle(Texture)` and `Handle(Mesh)` can't be
-mixed up, at no runtime cost. A zeroed handle is nil.
+`Thing` is a `u32` bit field with two parts: a 20-bit `idx` and a 12-bit `gen` counter.
+`THING_NIL` is the zeroed thing.
 
-`Handle_Pool($T)` only hands out and validates handles; it stores no data. Anything that needs
-data per handle keeps its own array indexed by `handle.idx` and checks the handle against the
-pool before touching it.
+`Thing_Pool` only hands out and validates things; it stores no data. Anything that needs data per
+thing keeps its own array indexed by `thing.idx` and checks the thing against the pool before
+touching it.
 
 The pool consists of two fixed-size arrays allocated up front:
 
-- `slots` - one `Handle_Slot` per index, a `u16` bit field packing the 12-bit `gen` and an `is_alive` flag.
-  Keeping both in one slot means checking a handle is a single memory read.
+- `slots` - one `Thing_Slot` per index, a `u16` bit field packing the 12-bit `gen` and the
+  `is_alive` and `is_held` flags. Keeping them in one slot means checking a thing is a single
+  memory read.
 - `free` - a stack of killed indices that can be reused.
 
-Slot `0` is reserved for the nil handle, so a pool of capacity `N` holds at most `N - 1` handles.
+Slot `0` is reserved for `THING_NIL`, so a pool of capacity `N` holds at most `N - 1` things.
 `slots_next` is the next never-used index. Spawning pops from the free stack first and only
 takes a fresh slot when the stack is empty. Reusing a slot bumps its `gen`, which invalidates
-stale handles to it. Fresh slots start at `gen = 0`.
+stale things in it. Fresh slots start at `gen = 0`.
 
 The free stack also leaves room for recycling heuristics later, e.g. reserving a run of slots so
-a bunch of handles are allocated close to one another.
+a bunch of things are allocated close to one another.
 
-`gen` is 12 bits, so it wraps after `HANDLE_GEN_COUNT` (4096) reuses of the same slot. A handle that
-is exactly that many generations stale becomes valid again. This is the trade-off for
-packing a handle into a `u32`.
+`gen` is 12 bits, so it wraps after `THING_GEN_COUNT` (4096) reuses of the same slot. A thing that
+is exactly that many generations stale becomes valid again. This is the trade-off for packing a
+thing into a `u32`.
 
-A slot can also be **held**: `hold` kills the handle but keeps the slot off the free stack with
-its `gen` unchanged, so `revive` brings back the exact same handle. `release` pushes it onto
+A slot can also be **held**: `hold` kills the thing but keeps the slot off the free stack with
+its `gen` unchanged, so `revive` brings back the exact same thing. `release` pushes it onto
 the free stack like a normal kill. This is for undo: things referenced by a history stay
 revivable no matter what spawns and kills happen in between. Held slots count against capacity.
-
-# Things
-
-`Thing` is an opaque handle type: `Handle(Thing_Tag)`, a `u32` with a 20-bit `idx` and a 12-bit `gen` counter.
-`THING_NIL` is a nil handle (zeroed out).
-
-`Thing_Pool` is `Handle_Pool(Thing_Tag)` and the `thing_pool_*` procs are aliases of the
-`handle_pool_*` ones, except `thing_pool_init`, which fixes the tag and adds a default
-capacity. See [Handles](#handles) for the pool design.
 
 - `iter_alive` walks the slots in order and skips dead ones, so it costs the high-water mark,
   not the alive count. Kills while iterating are safe; spawns are seen only past the iterator.
@@ -242,7 +233,7 @@ packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buf
 
 Sizes come in three kinds:
 
-- **Compile-time constants** are format limits: handle bit widths, the `u32` offsets of the command
+- **Compile-time constants** are format limits: thing bit widths, the `u32` offsets of the command
   buffer, the page table of a part set. They aren't meant to be tuned.
 - **Capacities set at init** are what a game tunes: things, stash bytes, systems. They are
   allocated during setup with `static_allocator` (in `world_init`, and in `world_register_hierarchy` for
