@@ -232,6 +232,18 @@ stuff_set_later :: proc(
 	world_set_later(stuff.world, thing, kind, part)
 }
 
+/* See write_later. */
+stuff_write_later :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	world_write_later(stuff.world, thing, kind, part)
+}
+
 /* See add_later. */
 stuff_add_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
 	world_add_later(stuff.world, thing, kind)

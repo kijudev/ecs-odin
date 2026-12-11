@@ -456,6 +456,93 @@ remove_later_removes_part :: proc(t: ^testing.T) {
 }
 
 @(test)
+write_later_overwrites_existing_part :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+	destroyed_count = 0
+
+	thing := ecs.world_spawn(&world)
+	ecs.set_now(&world, thing, .Velocity, Velocity{1, 2})
+	ecs.write_later(&world, thing, .Velocity, Velocity{3, 4})
+	expect_part(t, &world, thing, .Velocity, Velocity{1, 2})
+
+	ecs.world_apply(&world)
+
+	expect_part(t, &world, thing, .Velocity, Velocity{3, 4})
+	testing.expect_value(t, destroyed_count, 1)
+	testing.expect_value(t, ecs.world_count_parts(&world, .Velocity), 1)
+}
+
+@(test)
+write_later_never_adds_part :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	thing := ecs.world_spawn(&world)
+	ecs.set_now(&world, thing, .Tag, Tag{})
+	ecs.write_later(&world, thing, .Position, Position{1, 2})
+	ecs.world_apply(&world)
+
+	testing.expect(t, !ecs.world_has(&world, thing, .Position))
+	testing.expect_value(t, ecs.world_get_part_kinds(&world, thing), bit_set[Kind]{.Tag})
+	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 0)
+}
+
+@(test)
+write_later_after_remove_is_skipped :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	written := ecs.world_spawn(&world)
+	set := ecs.world_spawn(&world)
+	for thing in ([]ecs.Thing{written, set}) {
+		ecs.set_now(&world, thing, .Position, Position{1, 2})
+		ecs.world_remove_later(&world, thing, .Position)
+	}
+
+	// The write sees the part removed by then, the set adds it back.
+	ecs.write_later(&world, written, .Position, Position{3, 4})
+	ecs.set_later(&world, set, .Position, Position{3, 4})
+	ecs.world_apply(&world)
+
+	testing.expect(t, !ecs.world_has(&world, written, .Position))
+	expect_part(t, &world, set, .Position, Position{3, 4})
+}
+
+@(test)
+write_later_skips_dead_stale_and_nil_things :: proc(t: ^testing.T) {
+	world: World
+	make_world(&world)
+	defer ecs.world_destroy(&world)
+
+	doomed := ecs.world_spawn(&world)
+	ecs.set_now(&world, doomed, .Position, Position{1, 2})
+	ecs.world_kill_later(&world, doomed)
+	ecs.write_later(&world, doomed, .Position, Position{3, 4})
+
+	// A stale handle must not write to the thing that reused its idx.
+	old := ecs.world_spawn(&world)
+	ecs.world_kill_now(&world, old)
+	new := ecs.world_spawn(&world)
+	testing.expect_value(t, new.idx, old.idx)
+	ecs.set_now(&world, new, .Position, Position{5, 6})
+	ecs.write_later(&world, old, .Position, Position{7, 8})
+
+	// THING_NIL is never recorded.
+	ecs.write_later(&world, ecs.THING_NIL, .Position, Position{1, 2})
+	testing.expect_value(t, ecs.world_count_cmds(&world), 3)
+
+	ecs.world_apply(&world)
+
+	testing.expect(t, !ecs.world_is_alive(&world, doomed))
+	expect_part(t, &world, new, .Position, Position{5, 6})
+	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 1)
+}
+
+@(test)
 apply_keeps_record_order :: proc(t: ^testing.T) {
 	world: World
 	make_world(&world)
@@ -543,8 +630,8 @@ apply_buffer_applies_and_keeps_buffer :: proc(t: ^testing.T) {
 	ecs.set_now(&world, b, .Tag, Tag{})
 
 	position := Position{1, 2}
-	ecs.cmd_buffer_record_set_value(&buffer, a, .Position, &position, size_of(Position))
-	ecs.cmd_buffer_record_set_zero(&buffer, a, .Velocity)
+	ecs.cmd_buffer_record_set(&buffer, a, .Position, &position, size_of(Position))
+	ecs.cmd_buffer_record_add(&buffer, a, .Velocity)
 	ecs.cmd_buffer_record_remove(&buffer, b, .Tag)
 
 	ecs.world_apply_buffer(&world, &buffer)
@@ -572,7 +659,7 @@ apply_buffer_replays_into_many_worlds :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.world_spawn(&second), thing)
 
 	position := Position{1, 2}
-	ecs.cmd_buffer_record_set_value(&buffer, thing, .Position, &position, size_of(Position))
+	ecs.cmd_buffer_record_set(&buffer, thing, .Position, &position, size_of(Position))
 
 	ecs.world_apply_buffer(&first, &buffer)
 	ecs.world_apply_buffer(&second, &buffer)
@@ -592,7 +679,7 @@ apply_buffer_leaves_own_cmds_pending :: proc(t: ^testing.T) {
 
 	thing := ecs.world_spawn(&world)
 	ecs.world_add_later(&world, thing, .Tag)
-	ecs.cmd_buffer_record_set_zero(&buffer, thing, .Position)
+	ecs.cmd_buffer_record_add(&buffer, thing, .Position)
 
 	ecs.world_apply_buffer(&world, &buffer)
 
@@ -1452,10 +1539,62 @@ apply_buffer_part_size_mismatch_asserts :: proc(t: ^testing.T) {
 	buffer: Cmd_Buffer
 	ecs.cmd_buffer_init(&buffer, allocator = allocator)
 	value := u8(7)
-	ecs.cmd_buffer_record_set_value(&buffer, thing, .Position, &value, size_of(u8))
+	ecs.cmd_buffer_record_set(&buffer, thing, .Position, &value, size_of(u8))
 
 	testing.expect_assert_message(t, "Command part size does not match the registered part type.")
 	ecs.world_apply_buffer(&world, &buffer)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+apply_buffer_write_size_mismatch_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	allocator := assert_allocator()
+
+	world: World
+	make_world(&world, allocator)
+	thing := ecs.world_spawn(&world)
+	buffer: Cmd_Buffer
+	ecs.cmd_buffer_init(&buffer, allocator = allocator)
+	value := u8(7)
+	ecs.cmd_buffer_record_write(&buffer, thing, .Position, &value, size_of(u8))
+
+	// Asserts even though the thing doesn't have the part, so the skip doesn't hide the misuse.
+	testing.expect_assert_message(t, "Command part size does not match the registered part type.")
+	ecs.world_apply_buffer(&world, &buffer)
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+write_later_wrong_type_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	allocator := assert_allocator()
+
+	world: World
+	make_world(&world, allocator)
+
+	// Asserts before skipping THING_NIL.
+	testing.expect_assert_message(t, "Part kind Position is a Position, not a Velocity.")
+	ecs.write_later(&world, ecs.THING_NIL, .Position, Velocity{})
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+write_later_unregistered_kind_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	allocator := assert_allocator()
+
+	world: World
+	make_world(&world, allocator)
+
+	testing.expect_assert_message(t, "Part kind Health is not registered.")
+	ecs.write_later(&world, ecs.THING_NIL, .Health, Health{})
 	testing.fail_now(t, "The call did not assert.")
 }
 

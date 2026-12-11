@@ -53,7 +53,7 @@ STASH_POOL_DEFAULT_CAPACITY :: 1 << 16
 /* The most bytes of parts a buffer holds between resets. */
 CMD_BUFFER_MAX_PARTS_CAPACITY :: int(max(Cmd_Offset))
 
-/* The largest part `cmd_buffer_record_set_value` accepts, in bytes. */
+/* The largest part `cmd_buffer_record_set` accepts, in bytes. */
 CMD_BUFFER_MAX_PART_SIZE :: int(max(Cmd_Size))
 
 CMD_BUFFER_DEFAULT_CAPACITY :: 1 << 8

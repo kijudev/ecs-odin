@@ -194,7 +194,7 @@ list by index.
 
 `Dirty_Pool($K)` keeps one set per kind registered with `world_register_dirty`, a part or a stash.
 Writes mark automatically: `set_now`, `add_now`, `write_part` (query variants too) and the applied
-`set_later`/`add_later`. That means "write access was requested", not "the value changed", and the
+`set_later`/`add_later`/`write_later`. That means "write access was requested", not "the value changed", and the
 mark happens when the pointer is handed out: writing through a pointer kept from earlier marks
 nothing. `mark_dirty` covers anything else. Reading (`is_dirty`, `iter_dirty`) needs the kind in
 `reads` and marking needs it in `writes`, like the part itself, so systems need no extra
@@ -222,12 +222,12 @@ Limits to keep in mind:
 
 # Commands
 
-`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set_Value`,
-`Cmd_Set_Zero`, `Cmd_Remove`, `Cmd_Attach`, `Cmd_Detach`, `Cmd_Kill_Tree`) in record order. It only
+`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set`,
+`Cmd_Add`, `Cmd_Write`, `Cmd_Remove`, `Cmd_Attach`, `Cmd_Detach`, `Cmd_Kill_Tree`) in record order. It only
 stores commands; applying them is up to the caller.
 
-Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Set_Value`
-keeps the `offset` and `size` of its bytes. `cmd_buffer_get_bytes` returns them as a slice, valid until
+Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Set`
+and `Cmd_Write` keep the `offset` and `size` of their bytes. `cmd_buffer_get_bytes` returns them as a slice, valid until
 the next record, and `cmd_buffer_get_part` copies them out as a `T`. No `^T` is handed out because a
 packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buffer is capped at
 `CMD_BUFFER_MAX_PARTS_CAPACITY` bytes.
@@ -266,12 +266,14 @@ Mutations come in two flavours:
 
 - `_now` (`set_now`, `add_now`, `remove_now`, `kill_now`, `kill_tree_now`, `attach_now`,
   `detach_now`) apply immediately and report failure for dead things by returning `nil`/`false`.
-- `_later` (`set_later`, `add_later`, `remove_later`, `kill_later`, `kill_tree_later`,
-  `attach_later`, `detach_later`) record into the world's own `Cmd_Buffer`. Kind and type are
+- `_later` (`set_later`, `add_later`, `write_later`, `remove_later`, `kill_later`,
+  `kill_tree_later`, `attach_later`, `detach_later`) record into the world's own `Cmd_Buffer`. Kind and type are
   asserted when recording; liveness is checked when applying, so commands for things that are
   dead by then are skipped. So is an `attach_later` that would close a cycle by then, since two
   systems can each record a valid attach that only conflicts once both apply. `THING_NIL` is
   never recorded.
+- `set_later` adds the part or overwrites it, `write_later` only overwrites: it is the deferred
+  `write_part`, skipped for a thing that doesn't have the part by then.
 
 `world_apply` applies the world's buffer in record order and resets it. `world_apply_buffer` applies a
 buffer recorded elsewhere and leaves it untouched; the caller resets it, and may replay it into

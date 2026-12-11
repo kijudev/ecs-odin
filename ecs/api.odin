@@ -492,6 +492,21 @@ set_later :: proc {
 }
 
 /*
+Records a write of a copy of `part` to run on the next apply, like assigning through `write_part`.
+Unlike `set_later`, it never adds the part: a thing that doesn't have it by then, or is dead, is
+skipped. THING_NIL is not recorded at all. Overwriting runs `destroy` on the old part and marks the
+thing dirty if `kind` is tracked.
+
+Asserts:
+- `kind` is a registered part.
+- `T` is the type `kind` was registered with.
+*/
+write_later :: proc {
+	world_write_later,
+	stuff_write_later,
+}
+
+/*
 Records an `add_now` to run on the next apply. A thing that is dead by then is skipped, and
 THING_NIL is not recorded at all.
 

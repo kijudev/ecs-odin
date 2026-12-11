@@ -14,17 +14,28 @@ Cmd_Kill :: struct {
 }
 
 /* Sets `thing`'s part of `kind` to the `size` bytes at `offset` in the buffer's `parts`. */
-Cmd_Set_Value :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+Cmd_Set :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing:  Thing,
 	kind:   K,
 	offset: Cmd_Offset,
 	size:   Cmd_Size,
 }
 
-/* Sets `thing`'s part of `kind` to zero. */
-Cmd_Set_Zero :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+/* Adds a zeroed part of `kind` to `thing`, or zeroes the one it has. */
+Cmd_Add :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing: Thing,
 	kind:  K,
+}
+
+/*
+Overwrites `thing`'s part of `kind` with the `size` bytes at `offset` in the buffer's `parts`,
+if it has one.
+*/
+Cmd_Write :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+	thing:  Thing,
+	kind:   K,
+	offset: Cmd_Offset,
+	size:   Cmd_Size,
 }
 
 /* Removes `thing`'s part of `kind`. */
@@ -55,8 +66,9 @@ Cmd_Kill_Tree :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 /* A recorded change to the world. */
 Cmd :: union($K: typeid) where intrinsics.type_is_enum(K) {
 	Cmd_Kill,
-	Cmd_Set_Value(K),
-	Cmd_Set_Zero(K),
+	Cmd_Set(K),
+	Cmd_Add(K),
+	Cmd_Write(K),
 	Cmd_Remove(K),
 	Cmd_Attach(K),
 	Cmd_Detach(K),
@@ -142,7 +154,7 @@ Asserts:
 Panics:
 - the parts would grow past CMD_BUFFER_MAX_PARTS_CAPACITY.
 */
-cmd_buffer_record_set_value :: proc(
+cmd_buffer_record_set :: proc(
 	buffer: ^Cmd_Buffer($K),
 	thing: Thing,
 	kind: K,
@@ -150,41 +162,45 @@ cmd_buffer_record_set_value :: proc(
 	size: int,
 ) {
 	assert(thing != THING_NIL, "Cannot record a command for THING_NIL.")
-	assert(size >= 0, "Part size cannot be negative.")
-	assert(
-		size <= CMD_BUFFER_MAX_PART_SIZE,
-		"Part size has to be less or equal to CMD_BUFFER_MAX_PART_SIZE.",
-	)
-	assert(part != nil || size == 0, "Cannot record a nil part, use cmd_buffer_record_set_zero.")
-	if len(buffer.parts) + size > CMD_BUFFER_MAX_PARTS_CAPACITY {
-		panic("Command buffer parts size would exceed CMD_BUFFER_MAX_PARTS_CAPACITY.")
-	}
+	offset := record_part(buffer, part, size)
+	record(buffer, Cmd_Set(K){thing = thing, kind = kind, offset = offset, size = Cmd_Size(size)})
+}
 
-	offset := len(buffer.parts)
-	if size > 0 {
-		if _, err := append(&buffer.parts, ..mem.byte_slice(part, size)); err != nil do panic("Failed to allocate memory for command buffer.")
-	}
+/*
+Records writing a copy of the `size` bytes at `part` to the thing's part of `kind`, if it has one.
 
+Asserts:
+- `thing` is not THING_NIL.
+- `size` is between 0 and CMD_BUFFER_MAX_PART_SIZE.
+- `part` is not nil, unless `size` is 0.
+
+Panics:
+- the parts would grow past CMD_BUFFER_MAX_PARTS_CAPACITY.
+*/
+cmd_buffer_record_write :: proc(
+	buffer: ^Cmd_Buffer($K),
+	thing: Thing,
+	kind: K,
+	part: rawptr,
+	size: int,
+) {
+	assert(thing != THING_NIL, "Cannot record a command for THING_NIL.")
+	offset := record_part(buffer, part, size)
 	record(
 		buffer,
-		Cmd_Set_Value(K) {
-			thing = thing,
-			kind = kind,
-			offset = Cmd_Offset(offset),
-			size = Cmd_Size(size),
-		},
+		Cmd_Write(K){thing = thing, kind = kind, offset = offset, size = Cmd_Size(size)},
 	)
 }
 
 /*
-Records setting the thing's part of `kind` to zero.
+Records adding a zeroed part of `kind` to the thing, or zeroing the one it has.
 
 Asserts:
 - `thing` is not THING_NIL.
 */
-cmd_buffer_record_set_zero :: proc(buffer: ^Cmd_Buffer($K), thing: Thing, kind: K) {
+cmd_buffer_record_add :: proc(buffer: ^Cmd_Buffer($K), thing: Thing, kind: K) {
 	assert(thing != THING_NIL, "Cannot record a command for THING_NIL.")
-	record(buffer, Cmd_Set_Zero(K){thing = thing, kind = kind})
+	record(buffer, Cmd_Add(K){thing = thing, kind = kind})
 }
 
 /*
@@ -232,7 +248,8 @@ cmd_buffer_record_kill_tree :: proc(buffer: ^Cmd_Buffer($K), kind: K, thing: Thi
 }
 
 /*
-Gets the `size` bytes of parts at `offset`, as recorded by `cmd_buffer_record_set_value`.
+Gets the `size` bytes of parts at `offset`, as recorded by `cmd_buffer_record_set` or
+`cmd_buffer_record_write`.
 
 The slice is valid until the next record or reset.
 
@@ -275,4 +292,25 @@ record :: proc(buffer: ^Cmd_Buffer($K), cmd: Cmd(K)) {
 	if _, err := append(&buffer.cmds, cmd); err != nil {
 		panic("Failed to allocate memory for command buffer.")
 	}
+}
+
+/* Copies the part to the end of `parts` and returns its offset. */
+@(private = "file")
+record_part :: proc(buffer: ^Cmd_Buffer($K), part: rawptr, size: int) -> Cmd_Offset {
+	assert(size >= 0, "Part size cannot be negative.")
+	assert(
+		size <= CMD_BUFFER_MAX_PART_SIZE,
+		"Part size has to be less or equal to CMD_BUFFER_MAX_PART_SIZE.",
+	)
+	assert(part != nil || size == 0, "Cannot record a nil part.")
+	if len(buffer.parts) + size > CMD_BUFFER_MAX_PARTS_CAPACITY {
+		panic("Command buffer parts size would exceed CMD_BUFFER_MAX_PARTS_CAPACITY.")
+	}
+
+	offset := len(buffer.parts)
+	if size > 0 {
+		if _, err := append(&buffer.parts, ..mem.byte_slice(part, size)); err != nil do panic("Failed to allocate memory for command buffer.")
+	}
+
+	return Cmd_Offset(offset)
 }

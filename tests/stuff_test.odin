@@ -139,15 +139,16 @@ stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
 	ecs.set_later(stuff, a, .Velocity, vel)
 	ecs.set_later(stuff, b, .Position, Position{})
 	ecs.add_later(stuff, a, .Tag)
+	ecs.write_later(stuff, b, .Position, Position{8, 8})
 	ecs.remove_later(stuff, b, .Tag)
 
-	testing.expect_value(t, ecs.world_count_cmds(&world), 5)
+	testing.expect_value(t, ecs.world_count_cmds(&world), 6)
 	testing.expect(t, !ecs.has(stuff, a, .Position))
 
 	ecs.world_apply(&world)
 	expect_part(t, &world, a, .Position, Position{1, 2})
 	expect_part(t, &world, a, .Velocity, vel)
-	expect_part(t, &world, b, .Position, Position{})
+	expect_part(t, &world, b, .Position, Position{8, 8})
 	testing.expect(t, ecs.has(stuff, a, .Tag))
 	testing.expect(t, !ecs.has(stuff, b, .Tag))
 }
@@ -286,6 +287,7 @@ access_later_system :: proc(stuff: Stuff) {
 
 	ecs.set_later(stuff, a, .Position, Position{9, 9})
 	ecs.add_later(stuff, a, .Tag)
+	ecs.write_later(stuff, a, .Position, Position{8, 8})
 	ecs.remove_later(stuff, b, .Tag)
 	ecs.detach_later(stuff, .Transform, b)
 	ecs.attach_later(stuff, .Transform, a, b)
@@ -305,7 +307,7 @@ access_later_procs_need_no_declaration :: proc(t: ^testing.T) {
 	ecs.world_run_sync(&world)
 
 	testing.expect_value(t, system_log_count(41), 1)
-	testing.expect_value(t, ecs.world_count_cmds(&world), 7)
+	testing.expect_value(t, ecs.world_count_cmds(&world), 8)
 
 	ecs.world_apply(&world)
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)

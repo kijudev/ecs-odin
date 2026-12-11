@@ -295,14 +295,24 @@ applied_commands_mark :: proc(t: ^testing.T) {
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
 
-	a, b := ecs.spawn(&world), ecs.spawn(&world)
+	a, b, c, d := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
+	ecs.set_now(&world, c, .Position, Position{})
+	ecs.world_clear_dirty(&world, .Position)
+
 	ecs.set_later(&world, a, .Position, Position{1, 1})
 	ecs.add_later(&world, b, .Position)
+	ecs.write_later(&world, c, .Position, Position{2, 2})
+	ecs.write_later(&world, d, .Position, Position{2, 2})
 	testing.expect_value(t, len(dirty_things(&world, .Position)), 0)
 
 	ecs.world_apply(&world)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, b, .Position))
+	testing.expect(t, ecs.is_dirty(&world, c, .Position))
+
+	// A skipped write marks nothing.
+	testing.expect(t, !ecs.is_dirty(&world, d, .Position))
+	testing.expect_value(t, len(dirty_things(&world, .Position)), 3)
 }
 
 @(test)

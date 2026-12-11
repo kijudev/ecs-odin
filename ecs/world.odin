@@ -369,7 +369,8 @@ Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
 For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
 that grows to the most things marked between clears. Writes mark a thing: `set_now`, `add_now`,
-`write_part` and the applied `set_later`/`add_later`. `write_parts` marks the whole kind.
+`write_part` and the applied `set_later`/`add_later`/`write_later`. `write_parts` marks the whole
+kind.
 
 For a stash, it is one flag, set by `write_stash`. Costs nothing.
 
@@ -686,7 +687,23 @@ world_set_later :: proc(
 	if thing == THING_NIL do return
 
 	part := part
-	cmd_buffer_record_set_value(&world.cmd_buffer, thing, kind, &part, size_of(T))
+	cmd_buffer_record_set(&world.cmd_buffer, thing, kind, &part, size_of(T))
+}
+
+/* See write_later. */
+world_write_later :: proc(
+	world: ^World($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	part_pool_assert_type(&world.part_pool, kind, T)
+	if thing == THING_NIL do return
+
+	part := part
+	cmd_buffer_record_write(&world.cmd_buffer, thing, kind, &part, size_of(T))
 }
 
 /* See add_later. */
@@ -694,7 +711,7 @@ world_add_later :: proc(world: ^World($K), thing: Thing, kind: K) {
 	part_pool_assert_registered(&world.part_pool, kind)
 	if thing == THING_NIL do return
 
-	cmd_buffer_record_set_zero(&world.cmd_buffer, thing, kind)
+	cmd_buffer_record_add(&world.cmd_buffer, thing, kind)
 }
 
 /* See remove_later. */
@@ -833,18 +850,22 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 		case Cmd_Kill:
 			world_kill_now(world, c.thing)
 
-		case Cmd_Set_Value(K):
-			part_pool_assert_registered(&world.part_pool, c.kind)
-			assert(
-				int(c.size) == world.part_pool.sets[c.kind].part_size,
-				"Command part size does not match the registered part type.",
-			)
+		case Cmd_Set(K):
+			assert_cmd_size(world, c.kind, c.size)
 
 			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
 			set_raw(world, c.thing, c.kind, raw_data(bytes))
 
-		case Cmd_Set_Zero(K):
+		case Cmd_Add(K):
 			set_raw(world, c.thing, c.kind, nil)
+
+		case Cmd_Write(K):
+			assert_cmd_size(world, c.kind, c.size)
+			if !world_has(world, c.thing, c.kind) do continue
+
+			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
+			part_pool_set_raw(&world.part_pool, c.thing, c.kind, raw_data(bytes))
+			mark_written(world, c.thing, c.kind)
 
 		case Cmd_Remove(K):
 			world_remove_now(world, c.thing, c.kind)
@@ -887,6 +908,15 @@ assert_kind_free :: proc(world: ^World($K), kind: K, loc := #caller_location) {
 	}
 
 	fmt.assertf(false, "Kind %v is already registered as %v.", kind, role, loc = loc)
+}
+
+@(private = "file")
+assert_cmd_size :: proc(world: ^World($K), kind: K, size: Cmd_Size) {
+	part_pool_assert_registered(&world.part_pool, kind)
+	assert(
+		int(size) == world.part_pool.sets[kind].part_size,
+		"Command part size does not match the registered part type.",
+	)
 }
 
 @(private = "file")
