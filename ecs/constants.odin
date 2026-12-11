@@ -41,14 +41,14 @@ STASH_POOL_DEFAULT_CAPACITY :: 1 << 16
 
 // >------------------------------------------------------------------------ Cmd
 
-/* The most bytes of parts a buffer holds between resets. */
-COMMANDS_MAX_PARTS_CAPACITY :: int(max(Cmd_Offset))
+/* The most bytes of values a buffer holds between resets. */
+COMMANDS_MAX_BYTES :: int(max(Cmd_Offset))
 
 /* The largest value `Commands` accept, in bytes. */
-COMMANDS_MAX_PART_SIZE :: int(max(Cmd_Size))
+COMMANDS_MAX_VALUE_SIZE :: int(max(Cmd_Size))
 
 COMMANDS_DEFAULT_CAPACITY :: 1 << 8
-COMMANDS_DEFAULT_PARTS_CAPACITY :: 1 << 12
+COMMANDS_DEFAULT_BYTES :: 1 << 12
 
 // >--------------------------------------------------------------------- System
 

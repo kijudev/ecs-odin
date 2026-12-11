@@ -28,7 +28,7 @@ Cmd_Kill :: struct {
 
 /*
 Sets `thing`'s part of `kind`, adding it or overwriting the one it has, to the `size` bytes at
-`offset` in `parts`. A `size` of 0 zeroes it.
+`offset` in `bytes`. A `size` of 0 zeroes it.
 */
 Cmd_Set :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing:  Thing,
@@ -60,7 +60,7 @@ Cmd_Kill_Tree :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing: Thing,
 }
 
-/* Sets the stash of `kind` to the `size` bytes at `offset` in `parts`. */
+/* Sets the stash of `kind` to the `size` bytes at `offset` in `bytes`. */
 Cmd_Set_Stash :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	kind:   K,
 	offset: Cmd_Offset,
@@ -80,60 +80,60 @@ Cmd :: union($K: typeid) where intrinsics.type_is_enum(K) {
 
 /*
 Records changes to apply to a world later, in order. It knows nothing about the world: kinds and
-types are only checked when it is applied, see world_apply. Values are copied into `parts` and
+types are only checked when it is applied, see world_apply. Values are copied into `bytes` and
 the commands refer to them by offset, so values of any type share one buffer.
 */
 Commands :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	cmds:  [dynamic]Cmd(K),
-	parts: [dynamic]byte,
+	bytes: [dynamic]byte,
 }
 
 // >----------------------------------------------------------------- Commands
 
 /*
-Initializes with room for `capacity` commands and `parts_capacity` bytes of parts,
+Initializes with room for `capacity` commands and `bytes_capacity` bytes of values,
 allocated up front with `allocator`. Both grow as needed.
 
 Asserts:
 - `capacity` is not negative.
-- `parts_capacity` is between 0 and COMMANDS_MAX_PARTS_CAPACITY.
+- `bytes_capacity` is between 0 and COMMANDS_MAX_BYTES.
 */
 commands_init :: proc(
 	commands: ^Commands($K),
 	capacity: int = COMMANDS_DEFAULT_CAPACITY,
-	parts_capacity: int = COMMANDS_DEFAULT_PARTS_CAPACITY,
+	bytes_capacity: int = COMMANDS_DEFAULT_BYTES,
 	allocator: mem.Allocator = context.allocator,
 ) {
 	assert(capacity >= 0, "Commands capacity cannot be negative.")
-	assert(parts_capacity >= 0, "Commands parts capacity cannot be negative.")
+	assert(bytes_capacity >= 0, "Commands bytes capacity cannot be negative.")
 	assert(
-		parts_capacity <= COMMANDS_MAX_PARTS_CAPACITY,
-		"Commands parts capacity has to be less or equal to COMMANDS_MAX_PARTS_CAPACITY.",
+		bytes_capacity <= COMMANDS_MAX_BYTES,
+		"Commands bytes capacity has to be less or equal to COMMANDS_MAX_BYTES.",
 	)
 
 	cmds, cmds_err := make([dynamic]Cmd(K), 0, capacity, allocator)
 	if cmds_err != nil do panic("Failed to allocate memory for commands.")
 
-	parts, parts_err := make([dynamic]byte, 0, parts_capacity, allocator)
-	if parts_err != nil do panic("Failed to allocate memory for commands.")
+	bytes, bytes_err := make([dynamic]byte, 0, bytes_capacity, allocator)
+	if bytes_err != nil do panic("Failed to allocate memory for commands.")
 
 	commands^ = Commands(K) {
 		cmds  = cmds,
-		parts = parts,
+		bytes = bytes,
 	}
 }
 
 /* Frees the commands and zeroes them. */
 commands_destroy :: proc(commands: ^Commands($K)) {
 	delete(commands.cmds)
-	delete(commands.parts)
+	delete(commands.bytes)
 	commands^ = Commands(K){}
 }
 
-/* Drops every recorded command and part, keeping the allocated memory. */
+/* Drops every recorded command and value, keeping the allocated memory. */
 commands_reset :: proc(commands: ^Commands($K)) {
 	clear(&commands.cmds)
-	clear(&commands.parts)
+	clear(&commands.bytes)
 }
 
 /* Counts the recorded commands. */
@@ -158,7 +158,7 @@ commands_set_zero :: proc(commands: ^Commands($K), thing: Thing, kind: K) {
 	if thing == THING_NIL do return
 	record(
 		commands,
-		Cmd_Set(K){thing = thing, kind = kind, offset = Cmd_Offset(len(commands.parts))},
+		Cmd_Set(K){thing = thing, kind = kind, offset = Cmd_Offset(len(commands.bytes))},
 	)
 }
 
@@ -172,11 +172,11 @@ commands_set_value :: proc(
 	T !=
 	typeid,
 	size_of(T) <=
-	COMMANDS_MAX_PART_SIZE {
+	COMMANDS_MAX_VALUE_SIZE {
 	if thing == THING_NIL do return
 
 	part := part
-	offset := record_part(commands, &part, size_of(T))
+	offset := record_value(commands, &part, size_of(T))
 	cmd := Cmd_Set(K) {
 		thing  = thing,
 		kind   = kind,
@@ -220,9 +220,9 @@ commands_set_stash :: proc(
 	T !=
 	typeid,
 	size_of(T) <=
-	COMMANDS_MAX_PART_SIZE {
+	COMMANDS_MAX_VALUE_SIZE {
 	stash := stash
-	offset := record_part(commands, &stash, size_of(T))
+	offset := record_value(commands, &stash, size_of(T))
 	cmd := Cmd_Set_Stash(K) {
 		kind   = kind,
 		offset = offset,
@@ -239,15 +239,15 @@ Gets the `size` bytes of values at `offset`, as recorded by `commands_set_value`
 The slice is valid until the next record or reset.
 
 Asserts:
-- the range is inside the recorded parts.
+- the range is inside the recorded bytes.
 */
 commands_get_bytes :: proc(commands: ^Commands($K), offset: Cmd_Offset, size: Cmd_Size) -> []byte {
 	assert(
-		int(offset) + int(size) <= len(commands.parts),
-		"Command part range is out of the parts buffer bounds.",
+		int(offset) + int(size) <= len(commands.bytes),
+		"Command value range is out of the bytes buffer bounds.",
 	)
 
-	return commands.parts[offset:][:size]
+	return commands.bytes[offset:][:size]
 }
 
 // >------------------------------------------------------------------ Internals
@@ -260,20 +260,20 @@ record :: proc(commands: ^Commands($K), cmd: Cmd(K)) {
 }
 
 /*
-Copies the value to the end of `parts` and returns its offset.
+Copies the value to the end of `bytes` and returns its offset.
 
 Panics:
-- the parts would grow past COMMANDS_MAX_PARTS_CAPACITY.
+- the bytes would grow past COMMANDS_MAX_BYTES.
 */
 @(private = "file")
-record_part :: proc(commands: ^Commands($K), part: rawptr, size: int) -> Cmd_Offset {
-	if len(commands.parts) + size > COMMANDS_MAX_PARTS_CAPACITY {
-		panic("Commands parts size would exceed COMMANDS_MAX_PARTS_CAPACITY.")
+record_value :: proc(commands: ^Commands($K), value: rawptr, size: int) -> Cmd_Offset {
+	if len(commands.bytes) + size > COMMANDS_MAX_BYTES {
+		panic("Commands bytes would exceed COMMANDS_MAX_BYTES.")
 	}
 
-	offset := len(commands.parts)
+	offset := len(commands.bytes)
 	if size > 0 {
-		if _, err := append(&commands.parts, ..mem.byte_slice(part, size)); err != nil do panic("Failed to allocate memory for commands.")
+		if _, err := append(&commands.bytes, ..mem.byte_slice(value, size)); err != nil do panic("Failed to allocate memory for commands.")
 	}
 
 	return Cmd_Offset(offset)

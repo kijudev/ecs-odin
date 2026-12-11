@@ -271,7 +271,7 @@ spawned while iterating is visited only if its slot is past the iterator.
 
 Returns the next alive thing and true, or false once every slot was visited.
 */
-thing_pool_iter :: proc(it: ^Thing_Iter) -> (Thing, bool) {
+thing_iter :: proc(it: ^Thing_Iter) -> (Thing, bool) {
 	for it.idx < it.pool.slots_next {
 		idx := it.idx
 		it.idx += 1

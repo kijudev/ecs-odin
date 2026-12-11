@@ -311,7 +311,7 @@ thing_pool_iter_alive_skips_held :: proc(t: ^testing.T) {
 	visited: [dynamic]ecs.Thing
 	defer delete(visited)
 	it := ecs.thing_pool_iter_alive(&pool)
-	for thing in ecs.thing_pool_iter(&it) do append(&visited, thing)
+	for thing in ecs.thing_iter(&it) do append(&visited, thing)
 
 	testing.expect_value(t, len(visited), 1)
 	if len(visited) == 1 do testing.expect_value(t, visited[0], b)
@@ -326,7 +326,7 @@ thing_pool_iter_alive_on_empty_pool_yields_nothing :: proc(t: ^testing.T) {
 	defer ecs.thing_pool_destroy(&pool)
 
 	it := ecs.thing_pool_iter_alive(&pool)
-	_, ok := ecs.thing_pool_iter(&it)
+	_, ok := ecs.thing_iter(&it)
 	testing.expect(t, !ok)
 }
 
@@ -346,7 +346,7 @@ thing_pool_iter_alive_skips_dead_and_yields_reused_gen :: proc(t: ^testing.T) {
 	visited: [dynamic]ecs.Thing
 	defer delete(visited)
 	it := ecs.thing_pool_iter_alive(&pool)
-	for thing in ecs.thing_pool_iter(&it) do append(&visited, thing)
+	for thing in ecs.thing_iter(&it) do append(&visited, thing)
 
 	testing.expect_value(t, len(visited), 2)
 	if len(visited) == 2 {
@@ -368,7 +368,7 @@ thing_pool_iter_alive_survives_kills_while_iterating :: proc(t: ^testing.T) {
 	visited: [dynamic]ecs.Thing
 	defer delete(visited)
 	it := ecs.thing_pool_iter_alive(&pool)
-	for thing in ecs.thing_pool_iter(&it) {
+	for thing in ecs.thing_iter(&it) {
 		append(&visited, thing)
 		// Kill the current thing and one ahead of the iterator.
 		if thing == a {

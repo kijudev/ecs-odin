@@ -31,7 +31,7 @@ commands_reset_clears_cmds_and_parts :: proc(t: ^testing.T) {
 	ecs.commands_reset(&cmds)
 
 	testing.expect_value(t, len(cmds.cmds), 0)
-	testing.expect_value(t, len(cmds.parts), 0)
+	testing.expect_value(t, len(cmds.bytes), 0)
 
 	// Offsets start from zero again after reset.
 	ecs.set(&cmds, b, .Velocity, Velocity{3, 4})
@@ -68,7 +68,7 @@ commands_records_every_cmd_in_order :: proc(t: ^testing.T) {
 	for cmd, i in cmds.cmds do testing.expect_value(t, cmd, want[i])
 
 	// None of them carry a part.
-	testing.expect_value(t, len(cmds.parts), 0)
+	testing.expect_value(t, len(cmds.bytes), 0)
 }
 
 @(test)
@@ -94,7 +94,7 @@ commands_set_packs_copies_in_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, stash.offset, size_of(Position))
 	testing.expect_value(t, second.offset, size_of(Position) + size_of(f32))
 	testing.expect_value(t, second.size, size_of(Velocity))
-	testing.expect_value(t, len(cmds.parts), size_of(Position) + size_of(f32) + size_of(Velocity))
+	testing.expect_value(t, len(cmds.bytes), size_of(Position) + size_of(f32) + size_of(Velocity))
 
 	// The part was copied when recorded.
 	testing.expect_value(t, get_part(&cmds, first.offset, Position), Position{1, 2})
@@ -136,7 +136,7 @@ commands_set_handles_zero_sized_part :: proc(t: ^testing.T) {
 		testing.expect_value(t, set.size, 0)
 		testing.expect_value(t, len(ecs.commands_get_bytes(&cmds, set.offset, set.size)), 0)
 	}
-	testing.expect_value(t, len(cmds.parts), 0)
+	testing.expect_value(t, len(cmds.bytes), 0)
 }
 
 @(test)
@@ -175,7 +175,7 @@ commands_skips_nil_things :: proc(t: ^testing.T) {
 	ecs.detach(&cmds, .Transform, ecs.THING_NIL)
 
 	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 0)
-	testing.expect_value(t, len(cmds.parts), 0)
+	testing.expect_value(t, len(cmds.bytes), 0)
 }
 
 // >-------------------------------------------------------------------- Asserts

@@ -178,7 +178,7 @@ iter :: proc {
 	hierarchy_children_iter,
 	hierarchy_subtree_iter,
 	dirty_iter,
-	thing_pool_iter,
+	thing_iter,
 }
 
 /*

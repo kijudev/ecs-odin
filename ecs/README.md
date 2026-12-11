@@ -173,7 +173,7 @@ applied with `apply(&world, &cmds)`.
 - **Checks** happen on apply, since `Commands` know no world: unregistered kinds, size mismatches
   and, while asserts are on, a wrong type of the same size. The assert points at `apply`, not at
   the record.
-- **Values** are copied into one packed byte buffer and must fit `COMMANDS_MAX_PART_SIZE`
+- **Values** are copied into one packed byte buffer and must fit `COMMANDS_MAX_VALUE_SIZE`
   (checked at compile time).
 
 # History
