@@ -54,7 +54,7 @@ add_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.set(&w, t, .Tag)
+		for t in things do ecs.set_part(&w, t, .Tag)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -70,7 +70,7 @@ add_tag_later :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.commands_destroy(&cmds)
 
 	for timed(s, n) {
-		for t in things do ecs.set(&cmds, t, .Tag)
+		for t in things do ecs.set_part(&cmds, t, .Tag)
 		ecs.apply(&w, &cmds)
 		ecs.commands_reset(&cmds)
 	}
@@ -82,10 +82,10 @@ remove_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for t in things do ecs.set(&w, t, .Tag)
+	for t in things do ecs.set_part(&w, t, .Tag)
 
 	for timed(s, n) {
-		for t in things do ecs.remove(&w, t, .Tag)
+		for t in things do ecs.remove_part(&w, t, .Tag)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -98,7 +98,7 @@ add_d :: proc(s: ^Sampler, n: int) -> f64 {
 	spawn(&w, n, {.A, .B, .C})
 
 	for timed(s, n) {
-		for t in things do ecs.set(&w, t, .D, PART)
+		for t in things do ecs.set_part(&w, t, .D, PART)
 	}
 
 	return sum_x(&w, .D)
@@ -110,7 +110,7 @@ remove_d :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.remove(&w, t, .D)
+		for t in things do ecs.remove_part(&w, t, .D)
 	}
 
 	return f64(ecs.count_parts(&w, .D))
@@ -144,7 +144,7 @@ exclude :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for i := 0; i < n; i += 2 do ecs.set(&w, things[i], .Tag)
+	for i := 0; i < n; i += 2 do ecs.set_part(&w, things[i], .Tag)
 
 	for repeated(s, n) do query(&w, {.A, .B}, {.Tag})
 
@@ -285,10 +285,10 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 
 	for j in first ..< first + per {
 		t := ecs.spawn(w)
-		ecs.set(w, t, .A, PART)
-		ecs.set(w, t, .B, PART)
-		ecs.set(w, t, .C, PART)
-		ecs.set(w, t, .D, PART)
+		ecs.set_part(w, t, .A, PART)
+		ecs.set_part(w, t, .B, PART)
+		ecs.set_part(w, t, .C, PART)
+		ecs.set_part(w, t, .D, PART)
 		things[perm[j]] = t
 	}
 
@@ -331,9 +331,9 @@ churn_tag :: proc(s: ^Sampler, n: int) -> f64 {
 			first := frame % 10 * per
 			last := (frame + 9) % 10 * per
 			if frame > 0 {
-				for j in last ..< last + per do ecs.remove(&w, things[perm[j]], .Tag)
+				for j in last ..< last + per do ecs.remove_part(&w, things[perm[j]], .Tag)
 			}
-			for j in first ..< first + per do ecs.set(&w, things[perm[j]], .Tag)
+			for j in first ..< first + per do ecs.set_part(&w, things[perm[j]], .Tag)
 
 			query(&w, {.A, .B}, {.Tag})
 		}

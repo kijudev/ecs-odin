@@ -53,13 +53,13 @@ history_undo_redo_parts :: proc(t: ^testing.T) {
 	defer destroy_world(&world, &history)
 
 	thing := ecs.spawn(&world)
-	testing.expect(t, ecs.set(&world, thing, .Position, Position{1, 2}, &history))
+	testing.expect(t, ecs.set_part(&world, thing, .Position, Position{1, 2}, &history))
 	ecs.commit(&history, &world)
-	ecs.set(&world, thing, .Position, Position{3, 4}, &history)
+	ecs.set_part(&world, thing, .Position, Position{3, 4}, &history)
 	ecs.commit(&history, &world)
-	testing.expect(t, ecs.remove(&world, thing, .Position, &history))
+	testing.expect(t, ecs.remove_part(&world, thing, .Position, &history))
 	ecs.commit(&history, &world)
-	ecs.set(&world, thing, .Tag, &history)
+	ecs.set_part(&world, thing, .Tag, &history)
 	ecs.commit(&history, &world)
 	testing.expect_value(t, ecs.history_count_undo(&history), 4)
 
@@ -88,8 +88,8 @@ history_commit_groups_changes :: proc(t: ^testing.T) {
 	defer destroy_world(&world, &history)
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set(&world, a, .Position, Position{1, 1}, &history)
-	ecs.set(&world, b, .Position, Position{2, 2}, &history)
+	ecs.set_part(&world, a, .Position, Position{1, 1}, &history)
+	ecs.set_part(&world, b, .Position, Position{2, 2}, &history)
 	ecs.commit(&history, &world)
 	ecs.commit(&history, &world) // nothing logged, no step
 	testing.expect_value(t, ecs.history_count_undo(&history), 1)
@@ -100,8 +100,8 @@ history_commit_groups_changes :: proc(t: ^testing.T) {
 
 	// A failed change logs nothing.
 	ecs.kill(&world, b)
-	testing.expect(t, !ecs.set(&world, b, .Position, Position{}, &history))
-	testing.expect(t, !ecs.remove(&world, a, .Position, &history))
+	testing.expect(t, !ecs.set_part(&world, b, .Position, Position{}, &history))
+	testing.expect(t, !ecs.remove_part(&world, a, .Position, &history))
 	ecs.commit(&history, &world)
 	testing.expect_value(t, ecs.history_count_redo(&history), 1)
 }
@@ -114,7 +114,7 @@ history_spawn_and_kill :: proc(t: ^testing.T) {
 	defer destroy_world(&world, &history)
 
 	thing := ecs.spawn(&world, &history)
-	ecs.set(&world, thing, .Position, Position{1, 2}, &history)
+	ecs.set_part(&world, thing, .Position, Position{1, 2}, &history)
 	ecs.commit(&history, &world)
 	testing.expect(t, ecs.kill(&world, thing, &history))
 	ecs.commit(&history, &world)
@@ -154,7 +154,7 @@ history_new_change_drops_redo :: proc(t: ^testing.T) {
 	ecs.undo(&history, &world)
 	testing.expect_value(t, count_held(&world), 1)
 
-	ecs.set(&world, other, .Tag, &history)
+	ecs.set_part(&world, other, .Tag, &history)
 	testing.expect_value(t, ecs.history_count_redo(&history), 0)
 	testing.expect_value(t, count_held(&world), 0)
 }
@@ -169,9 +169,9 @@ history_max_steps_drops_oldest :: proc(t: ^testing.T) {
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.kill(&world, a, &history)
 	ecs.commit(&history, &world)
-	ecs.set(&world, b, .Position, Position{1, 1}, &history)
+	ecs.set_part(&world, b, .Position, Position{1, 1}, &history)
 	ecs.commit(&history, &world)
-	ecs.set(&world, b, .Position, Position{2, 2}, &history)
+	ecs.set_part(&world, b, .Position, Position{2, 2}, &history)
 	ecs.commit(&history, &world)
 
 	// The kill step is gone and its thing released.
@@ -298,7 +298,7 @@ history_kill_restores_links :: proc(t: ^testing.T) {
 	ecs.attach(&world, .Transform, c, a)
 	ecs.attach(&world, .Transform, d, b)
 	ecs.attach(&world, .Transform, e, b)
-	ecs.set(&world, b, .Position, Position{1, 2})
+	ecs.set_part(&world, b, .Position, Position{1, 2})
 
 	ecs.kill(&world, b, &history)
 	ecs.commit(&history, &world)
@@ -357,7 +357,7 @@ history_logs_applied_commands :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
-	ecs.set(&cmds, a, .Position, Position{1, 2})
+	ecs.set_part(&cmds, a, .Position, Position{1, 2})
 	ecs.attach(&cmds, .Transform, a, b)
 	ecs.set_stash(&cmds, .Time, Time{delta = 1})
 	ecs.kill(&cmds, b)
@@ -382,8 +382,8 @@ history_target: ecs.Thing
 @(private = "file")
 move_system :: proc(stuff: Stuff) {
 	history := ecs.write_stash(stuff, .Undo, History)
-	ecs.set(stuff, history_target, .Position, Position{5, 5}, history)
-	ecs.set(ecs.write_stash(stuff, .Cmds, Commands), history_target, .Tag)
+	ecs.set_part(stuff, history_target, .Position, Position{5, 5}, history)
+	ecs.set_part(ecs.write_stash(stuff, .Cmds, Commands), history_target, .Tag)
 }
 
 @(private = "file")
@@ -425,7 +425,7 @@ history_logs_from_systems :: proc(t: ^testing.T) {
 @(private = "file")
 undeclared_history_system :: proc(stuff: Stuff) {
 	history := ecs.write_stash(stuff, .Undo, History)
-	ecs.set(stuff, history_target, .Position, Position{}, history)
+	ecs.set_part(stuff, history_target, .Position, Position{}, history)
 }
 
 @(test)
@@ -459,7 +459,7 @@ history_undo_uncommitted_asserts :: proc(t: ^testing.T) {
 	init_test_world(&world, allocator)
 	ecs.world_register_part(&world, .Tag, Tag)
 	ecs.history_init(&history, allocator = allocator)
-	ecs.set(&world, ecs.spawn(&world), .Tag, &history)
+	ecs.set_part(&world, ecs.spawn(&world), .Tag, &history)
 
 	testing.expect_assert_message(
 		t,
@@ -482,7 +482,7 @@ history_undo_spawn_with_unlogged_parts_asserts :: proc(t: ^testing.T) {
 	ecs.history_init(&history, allocator = allocator)
 	thing := ecs.spawn(&world, &history)
 	ecs.commit(&history, &world)
-	ecs.set(&world, thing, .Tag)
+	ecs.set_part(&world, thing, .Tag)
 
 	testing.expect_assert_message(
 		t,

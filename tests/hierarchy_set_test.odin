@@ -59,7 +59,7 @@ hierarchy_expect_depths :: proc(
 	depths: []ecs.Hierarchy_Depth,
 	loc := #caller_location,
 ) {
-	got := ecs.hierarchy_set_depths(set)
+	got := ecs.hierarchy_set_get_depths(set)
 	if !testing.expect_value(t, len(got), len(depths), loc) do return
 
 	for depth, i in got do testing.expect_value(t, depth, depths[i], loc)
@@ -136,7 +136,7 @@ hierarchy_set_reset_empties_set :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
 	testing.expect_value(t, len(ecs.hierarchy_set_get_order(&set)), 0)
 	testing.expect(t, !ecs.hierarchy_set_has(&set, h(1)))
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(1)) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, h(1)) == nil)
 	hierarchy_expect_roots(t, &set, {})
 
 	// Usable again after reset.
@@ -354,7 +354,7 @@ hierarchy_set_remove_makes_children_roots :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.hierarchy_set_has(&set, h(5)))
 	testing.expect_value(t, ecs.hierarchy_set_get_parent(&set, h(2)), ecs.THING_NIL)
 	testing.expect_value(t, ecs.hierarchy_set_get_first_child(&set, h(2)), ecs.THING_NIL)
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(2)) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, h(2)) == nil)
 
 	// 4 still has a child, so it becomes a root. 5 has none, so it drops out.
 	hierarchy_expect_roots(t, &set, {1, 6, 4})
@@ -466,7 +466,7 @@ hierarchy_set_rebuild_flattens_in_pre_order :: proc(t: ^testing.T) {
 	hierarchy_expect_depths(t, &set, {0, 1, 2, 2, 1, 0, 1})
 
 	expected_ends := []ecs.Hierarchy_Pos{5, 4, 3, 4, 5, 7, 7}
-	ends := ecs.hierarchy_set_ends(&set)
+	ends := ecs.hierarchy_set_get_ends(&set)
 	if testing.expect_value(t, len(ends), len(expected_ends)) {
 		for end, i in ends do testing.expect_value(t, end, expected_ends[i])
 	}
@@ -492,8 +492,8 @@ hierarchy_set_rebuild_reflects_changes :: proc(t: ^testing.T) {
 	// still holds 7 from before.
 	testing.expect(t, !ecs.hierarchy_set_is_dirty(&set))
 	hierarchy_expect_order(t, &set, {1, 2, 4, 5, 3, 8})
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(6)) == nil)
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(7)) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, h(6)) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, h(7)) == nil)
 	testing.expect(t, !ecs.hierarchy_set_is_ancestor(&set, h(6), h(7)))
 }
 
@@ -506,7 +506,7 @@ hierarchy_set_rebuild_reaches_max_depth :: proc(t: ^testing.T) {
 	hierarchy_build_chain(&set, ecs.HIERARCHY_MAX_DEPTH + 1)
 	ecs.hierarchy_set_rebuild(&set)
 
-	depths := ecs.hierarchy_set_depths(&set)
+	depths := ecs.hierarchy_set_get_depths(&set)
 	if testing.expect_value(t, len(depths), ecs.HIERARCHY_MAX_DEPTH + 1) {
 		testing.expect_value(t, int(depths[len(depths) - 1]), ecs.HIERARCHY_MAX_DEPTH)
 	}
@@ -534,7 +534,7 @@ hierarchy_set_order_keeps_gens :: proc(t: ^testing.T) {
 	// The same idx with another gen isn't the thing in the hierarchy.
 	stale := ecs.thing_make(2, 0)
 	testing.expect(t, !ecs.hierarchy_set_has(&set, stale))
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, stale) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, stale) == nil)
 	testing.expect(t, !ecs.hierarchy_set_is_ancestor(&set, parent, stale))
 }
 
@@ -556,12 +556,12 @@ hierarchy_set_subtree_is_contiguous :: proc(t: ^testing.T) {
 	cases := []Case{{1, {1, 2, 4, 5, 3}}, {2, {2, 4, 5}}, {5, {5}}, {6, {6, 7}}, {7, {7}}}
 
 	for c in cases {
-		subtree := ecs.hierarchy_set_subtree(&set, h(c.thing))
+		subtree := ecs.hierarchy_set_get_subtree(&set, h(c.thing))
 		if !testing.expect_value(t, len(subtree), len(c.idxs)) do continue
 		for thing, i in subtree do testing.expect_value(t, thing.idx, c.idxs[i])
 	}
 
-	testing.expect(t, ecs.hierarchy_set_subtree(&set, h(9)) == nil)
+	testing.expect(t, ecs.hierarchy_set_get_subtree(&set, h(9)) == nil)
 }
 
 @(test)

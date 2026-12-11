@@ -498,7 +498,7 @@ The slice is valid until the next rebuild.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_depths :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Depth {
+hierarchy_set_get_depths :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Depth {
 	hierarchy_set_assert_fresh(set)
 	return set.depths[:set.order_count]
 }
@@ -512,7 +512,7 @@ The slice is valid until the next rebuild.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_ends :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Pos {
+hierarchy_set_get_ends :: proc(set: ^Hierarchy_Set) -> []Hierarchy_Pos {
 	hierarchy_set_assert_fresh(set)
 	return set.ends[:set.order_count]
 }
@@ -525,7 +525,7 @@ Returns nil if the thing isn't in the hierarchy. The slice is valid until the ne
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
+hierarchy_set_get_subtree :: proc(set: ^Hierarchy_Set, thing: Thing) -> []Thing {
 	hierarchy_set_assert_fresh(set)
 	pos, ok := hierarchy_set_order_pos(set, thing)
 	if !ok do return nil
@@ -541,7 +541,7 @@ Returns the depth and true, or false if the thing isn't in the hierarchy.
 Asserts:
 - the links didn't change since the last rebuild.
 */
-hierarchy_set_depth :: proc(set: ^Hierarchy_Set, thing: Thing) -> (Hierarchy_Depth, bool) {
+hierarchy_set_get_depth :: proc(set: ^Hierarchy_Set, thing: Thing) -> (Hierarchy_Depth, bool) {
 	hierarchy_set_assert_fresh(set)
 	pos, ok := hierarchy_set_order_pos(set, thing)
 	if !ok do return 0, false

@@ -48,9 +48,9 @@ stuff_kinds_only_have_declared_kinds :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{})
-	ecs.set(&world, thing, .Velocity, Velocity{})
-	ecs.set(&world, thing, .Tag, Tag{})
+	ecs.set_part(&world, thing, .Position, Position{})
+	ecs.set_part(&world, thing, .Velocity, Velocity{})
+	ecs.set_part(&world, thing, .Tag, Tag{})
 
 	all := ecs.stuff_make_unrestricted(&world)
 	testing.expect_value(
@@ -94,7 +94,7 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	stuff := ecs.stuff_make_unrestricted(&world)
 
 	thing, empty := ecs.spawn(stuff), ecs.spawn(stuff)
-	testing.expect(t, ecs.set(stuff, thing, .Position, Position{1, 2}))
+	testing.expect(t, ecs.set_part(stuff, thing, .Position, Position{1, 2}))
 	testing.expect(
 		t,
 		ecs.write_part(stuff, thing, .Position, Position) ==
@@ -110,12 +110,12 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.write_part(stuff, empty, .Position, Position) == nil)
 
 	vel := Velocity{3, 4}
-	testing.expect(t, ecs.set(stuff, thing, .Velocity, vel))
+	testing.expect(t, ecs.set_part(stuff, thing, .Velocity, vel))
 	expect_part(t, &world, thing, .Velocity, vel)
 
-	testing.expect(t, ecs.set(stuff, thing, .Tag))
+	testing.expect(t, ecs.set_part(stuff, thing, .Tag))
 	testing.expect(t, ecs.has_part(stuff, thing, .Tag))
-	testing.expect(t, ecs.remove(stuff, thing, .Tag))
+	testing.expect(t, ecs.remove_part(stuff, thing, .Tag))
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Tag))
 
 	testing.expect_value(t, ecs.count_parts(stuff, .Position), 1)
@@ -141,10 +141,10 @@ make_access_world :: proc(world: ^World, allocator := context.allocator) {
 	ecs.world_register_hierarchy(world, .Transform)
 
 	a, b := ecs.spawn(world), ecs.spawn(world)
-	ecs.set(world, a, .Position, Position{1, 2})
-	ecs.set(world, a, .Velocity, Velocity{3, 4})
-	ecs.set(world, b, .Position, Position{5, 6})
-	ecs.set(world, b, .Tag)
+	ecs.set_part(world, a, .Position, Position{1, 2})
+	ecs.set_part(world, a, .Velocity, Velocity{3, 4})
+	ecs.set_part(world, b, .Position, Position{5, 6})
+	ecs.set_part(world, b, .Tag)
 	ecs.attach(world, .Transform, b, a)
 	ecs.world_rebuild_hierarchy(world, .Transform)
 	access_things = {a, b}
@@ -186,9 +186,9 @@ access_everything_system :: proc(stuff: Stuff) {
 	_ = ecs.write_parts(stuff, .Position, Position)
 	ecs.write_stash(stuff, .Time, Time).delta = 0.5
 	c := ecs.spawn(stuff)
-	ecs.set(stuff, c, .Position, Position{})
-	ecs.set(stuff, c, .Tag)
-	ecs.remove(stuff, c, .Tag)
+	ecs.set_part(stuff, c, .Position, Position{})
+	ecs.set_part(stuff, c, .Tag)
+	ecs.remove_part(stuff, c, .Tag)
 	ecs.attach(stuff, .Transform, c, b)
 	ecs.detach(stuff, .Transform, c)
 	ecs.kill(stuff, c)
@@ -257,10 +257,10 @@ access_later_system :: proc(stuff: Stuff) {
 	a, b := access_things[0], access_things[1]
 	cmds := ecs.write_stash(stuff, .Cmds, Commands)
 
-	ecs.set(cmds, a, .Position, Position{9, 9})
-	ecs.set(cmds, a, .Tag)
-	ecs.set(cmds, a, .Position, Position{8, 8})
-	ecs.remove(cmds, b, .Tag)
+	ecs.set_part(cmds, a, .Position, Position{9, 9})
+	ecs.set_part(cmds, a, .Tag)
+	ecs.set_part(cmds, a, .Position, Position{8, 8})
+	ecs.remove_part(cmds, b, .Tag)
 	ecs.detach(cmds, .Transform, b)
 	ecs.attach(cmds, .Transform, a, b)
 	ecs.kill_tree(cmds, .Transform, b)
@@ -442,7 +442,7 @@ access_write_stash_only_read_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_set_zero_now_undeclared_system :: proc(stuff: Stuff) {
-	ecs.set(stuff, access_things[0], .Velocity)
+	ecs.set_part(stuff, access_things[0], .Velocity)
 }
 
 @(test)
@@ -469,7 +469,7 @@ access_set_zero_now_undeclared_asserts :: proc(t: ^testing.T) {
 
 @(private = "file")
 access_set_now_undeclared_system :: proc(stuff: Stuff) {
-	ecs.set(stuff, access_things[0], .Velocity, Velocity{})
+	ecs.set_part(stuff, access_things[0], .Velocity, Velocity{})
 }
 
 @(test)

@@ -7,7 +7,7 @@ import "core:mem"
 // >-------------------------------------------------------- Constants and Types
 
 /*
-Undo and redo for the changes made with a history, e.g. `set(&world, thing, .Pos, pos, &history)`.
+Undo and redo for the changes made with a history, e.g. `set_part(&world, thing, .Pos, pos, &history)`.
 Every change appends logs, `commit` closes them into one step, and `undo` and `redo` move between
 steps. It only knows what was logged into it: unlogged changes to the same things break undo.
 
@@ -210,7 +210,7 @@ world_kill_with_history :: proc(world: ^World($K), thing: Thing, history: ^Histo
 	}
 
 	for kind in archetype_pool_get(&world.archetype_pool, thing) {
-		world_remove_with_history(world, thing, kind, history)
+		world_remove_part_with_history(world, thing, kind, history)
 	}
 
 	begin(world, history)
@@ -249,7 +249,7 @@ world_kill_tree_with_history :: proc(
 	return true
 }
 
-/* See set. */
+/* See set_part. */
 world_set_zero_with_history :: proc(
 	world: ^World($K),
 	thing: Thing,
@@ -259,7 +259,7 @@ world_set_zero_with_history :: proc(
 	return set_raw_with_history(world, thing, kind, nil, history)
 }
 
-/* See set. */
+/* See set_part. */
 world_set_value_with_history :: proc(
 	world: ^World($K),
 	thing: Thing,
@@ -275,8 +275,8 @@ world_set_value_with_history :: proc(
 	return set_raw_with_history(world, thing, kind, &part, history)
 }
 
-/* See remove. */
-world_remove_with_history :: proc(
+/* See remove_part. */
+world_remove_part_with_history :: proc(
 	world: ^World($K),
 	thing: Thing,
 	kind: K,
@@ -288,7 +288,7 @@ world_remove_with_history :: proc(
 	begin(world, history)
 	from := save_part(world, history, thing, kind)
 
-	world_remove(world, thing, kind)
+	world_remove_part(world, thing, kind)
 	add_log(history, Log_Part(K){thing, kind, from, {}})
 
 	return true
@@ -543,7 +543,7 @@ put_part :: proc(
 	value: Log_Value,
 ) {
 	if !value.present {
-		world_remove(world, thing, kind)
+		world_remove_part(world, thing, kind)
 		return
 	}
 

@@ -16,12 +16,12 @@ ecs.world_init(&world, {thing_capacity = 1024})
 ecs.world_register_part(&world, .Position, Position)
 
 thing := ecs.spawn(&world)
-ecs.set(&world, thing, .Position, Position{1, 2})   // now
+ecs.set_part(&world, thing, .Position, Position{1, 2})  // now
 
 cmds: ecs.Commands(Kind)
 ecs.commands_init(&cmds)
-ecs.kill(&cmds, thing)                              // recorded
-ecs.apply(&world, &cmds)                            // happens here
+ecs.kill(&cmds, thing)                                  // recorded
+ecs.apply(&world, &cmds)                                // happens here
 ecs.commands_reset(&cmds)
 ```
 
@@ -32,7 +32,7 @@ ecs.commands_reset(&cmds)
 it has no proc for doesn't compile. Procs only one handle has keep their prefix
 (`world_register_*`, `world_rebuild_hierarchy`, `world_schedule*`, ...).
 
-Mutations are one verb each: `set`, `remove`, `kill`, `kill_tree`, `attach`, `detach`,
+Mutations are one verb each: `set_part`, `remove_part`, `kill`, `kill_tree`, `attach`, `detach`,
 `set_stash`. The target decides when they happen:
 
 - **World or Stuff**: now. Returns `false` for a dead thing.
@@ -40,8 +40,8 @@ Mutations are one verb each: `set`, `remove`, `kill`, `kill_tree`, `attach`, `de
 
 More:
 
-- `set` adds the part or overwrites it: `set(w, t, .Pos, value)`, or `set(w, t, .Tag)` zeroed.
-  It is the only way a kind joins a thing.
+- `set_part` adds the part or overwrites it: `set_part(w, t, .Pos, value)`, or
+  `set_part(w, t, .Tag)` zeroed. It is the only way a kind joins a thing.
 - `spawn` has no `Commands` form: the thing is needed to record commands for it.
 - Hierarchy procs take the kind first: `attach(w, .Transform, child, parent)`.
 - Reads and writes are separate procs (Odin has no `const`): `get_part -> (T, bool)` and
@@ -145,7 +145,7 @@ mark, a stash has its flag set, a hierarchy hasn't been rebuilt.
 
 Who marks:
 
-- **The world**, for its own writes: `set` and `set_stash`, direct or applied.
+- **The world**, for its own writes: `set_part` and `set_stash`, direct or applied.
 - **You**, for writes through pointers: `dirty(w, thing, kind)`, `dirty(&query, kind)` or
   `dirty(w, kind)` for everything.
 
@@ -184,14 +184,14 @@ applied with `apply(&world, &cmds)`.
 history: ecs.History(Kind)
 ecs.history_init(&history, max_steps = 100)
 
-ecs.set(&world, thing, .Position, Position{3, 4}, &history)  // logged
+ecs.set_part(&world, thing, .Position, Position{3, 4}, &history)  // logged
 ecs.kill(&world, other, &history)
-ecs.commit(&history, &world)                                  // one undo step
+ecs.commit(&history, &world)                                       // one undo step
 ecs.undo(&history, &world)
 ecs.redo(&history, &world)
 ```
 
-- **Logging**: `spawn`, `set`, `remove`, `kill`, `kill_tree`, `attach`, `detach`, `set_stash` and
+- **Logging**: `spawn`, `set_part`, `remove_part`, `kill`, `kill_tree`, `attach`, `detach`, `set_stash` and
   `apply` take a `History` as their last argument, on a world or a stuff. The overloads resolve at
   compile time; calls without one cost nothing.
 - **Steps**: `commit` closes everything logged since the last commit into one step. `undo` and
@@ -208,7 +208,7 @@ ecs.redo(&history, &world)
 Limits:
 
 - Unlogged changes to things in the history break undo.
-- Pointer writes (`write_part`, `write_parts`, `write_stash`) aren't logged; use `set`.
+- Pointer writes (`write_part`, `write_parts`, `write_stash`) aren't logged; use `set_part`.
 - Undo restores values, not the order inside part sets: a sorted kind is unsorted after it.
 
 # Systems

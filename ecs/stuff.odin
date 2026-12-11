@@ -135,13 +135,13 @@ stuff_count_parts :: proc(stuff: Stuff($K), kind: K) -> int {
 	return world_count_parts(stuff.world, kind)
 }
 
-/* See set. */
+/* See set_part. */
 stuff_set_zero :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
 	return world_set_zero(stuff.world, thing, kind)
 }
 
-/* See set. */
+/* See set_part. */
 stuff_set_value :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
@@ -154,10 +154,10 @@ stuff_set_value :: proc(
 	return world_set_value(stuff.world, thing, kind, part)
 }
 
-/* See remove. */
-stuff_remove :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See remove_part. */
+stuff_remove_part :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_remove(stuff.world, thing, kind)
+	return world_remove_part(stuff.world, thing, kind)
 }
 
 /* See sort_parts_by_key. */
@@ -342,7 +342,7 @@ stuff_kill_tree_with_history :: proc(
 	return world_kill_tree_with_history(stuff.world, kind, thing, history)
 }
 
-/* See set. */
+/* See set_part. */
 stuff_set_zero_with_history :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
@@ -353,7 +353,7 @@ stuff_set_zero_with_history :: proc(
 	return world_set_zero_with_history(stuff.world, thing, kind, history)
 }
 
-/* See set. */
+/* See set_part. */
 stuff_set_value_with_history :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
@@ -367,15 +367,15 @@ stuff_set_value_with_history :: proc(
 	return world_set_value_with_history(stuff.world, thing, kind, part, history)
 }
 
-/* See remove. */
-stuff_remove_with_history :: proc(
+/* See remove_part. */
+stuff_remove_part_with_history :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
 	kind: K,
 	history: ^History(K),
 ) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_remove_with_history(stuff.world, thing, kind, history)
+	return world_remove_part_with_history(stuff.world, thing, kind, history)
 }
 
 /* See attach. */

@@ -322,7 +322,7 @@ Asserts:
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variants).
 */
-set :: proc {
+set_part :: proc {
 	world_set_zero,
 	world_set_value,
 	stuff_set_zero,
@@ -349,12 +349,12 @@ Asserts:
 - `kind` is a registered part.
 - the system declared `kind` in its writes (stuff variant).
 */
-remove :: proc {
-	world_remove,
-	stuff_remove,
-	commands_remove,
-	world_remove_with_history,
-	stuff_remove_with_history,
+remove_part :: proc {
+	world_remove_part,
+	stuff_remove_part,
+	commands_remove_part,
+	world_remove_part_with_history,
+	stuff_remove_part_with_history,
 }
 
 /*

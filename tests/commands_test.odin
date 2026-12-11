@@ -25,7 +25,7 @@ commands_reset_clears_cmds_and_parts :: proc(t: ^testing.T) {
 	ecs.commands_init(&cmds)
 	defer ecs.commands_destroy(&cmds)
 
-	ecs.set(&cmds, a, .Position, Position{1, 2})
+	ecs.set_part(&cmds, a, .Position, Position{1, 2})
 	ecs.kill(&cmds, b)
 
 	ecs.commands_reset(&cmds)
@@ -34,8 +34,8 @@ commands_reset_clears_cmds_and_parts :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(cmds.bytes), 0)
 
 	// Offsets start from zero again after reset.
-	ecs.set(&cmds, b, .Velocity, Velocity{3, 4})
-	cmd := cmds.cmds[0].(ecs.Cmd_Set(Kind))
+	ecs.set_part(&cmds, b, .Velocity, Velocity{3, 4})
+	cmd := cmds.cmds[0].(ecs.Cmd_Set_Part(Kind))
 	testing.expect_value(t, cmd.offset, 0)
 	testing.expect_value(t, get_part(&cmds, cmd.offset, Velocity), Velocity{3, 4})
 }
@@ -50,16 +50,16 @@ commands_records_every_cmd_in_order :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	ecs.kill(&cmds, a)
-	ecs.set(&cmds, a, .Velocity)
-	ecs.remove(&cmds, b, .Position)
+	ecs.set_part(&cmds, a, .Velocity)
+	ecs.remove_part(&cmds, b, .Position)
 	ecs.attach(&cmds, .Transform, a, b)
 	ecs.detach(&cmds, .Inside, a)
 	ecs.kill_tree(&cmds, .Transform, b)
 
 	want := [?]ecs.Cmd(Kind) {
 		ecs.Cmd_Kill{thing = a},
-		ecs.Cmd_Set(Kind){thing = a, kind = .Velocity},
-		ecs.Cmd_Remove(Kind){thing = b, kind = .Position},
+		ecs.Cmd_Set_Part(Kind){thing = a, kind = .Velocity},
+		ecs.Cmd_Remove_Part(Kind){thing = b, kind = .Position},
 		ecs.Cmd_Link(Kind){kind = .Transform, child = a, parent = b},
 		ecs.Cmd_Link(Kind){kind = .Inside, child = a},
 		ecs.Cmd_Kill_Tree(Kind){kind = .Transform, thing = b},
@@ -79,14 +79,14 @@ commands_set_packs_copies_in_order :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	part := Position{1, 2}
-	ecs.set(&cmds, a, .Target, part)
+	ecs.set_part(&cmds, a, .Target, part)
 	part = Position{5, 6}
 	ecs.set_stash(&cmds, .Gravity, f32(9.81))
-	ecs.set(&cmds, b, .Velocity, Velocity{3, 4})
+	ecs.set_part(&cmds, b, .Velocity, Velocity{3, 4})
 
-	first := cmds.cmds[0].(ecs.Cmd_Set(Kind))
+	first := cmds.cmds[0].(ecs.Cmd_Set_Part(Kind))
 	stash := cmds.cmds[1].(ecs.Cmd_Set_Stash(Kind))
-	second := cmds.cmds[2].(ecs.Cmd_Set(Kind))
+	second := cmds.cmds[2].(ecs.Cmd_Set_Part(Kind))
 	testing.expect_value(t, first.thing, a)
 	testing.expect_value(t, first.kind, Kind.Target)
 	testing.expect_value(t, first.offset, 0)
@@ -110,12 +110,12 @@ commands_set_survives_growth :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	for i in 0 ..< 100 {
-		ecs.set(&cmds, a, .Position, Position{f32(i), f32(-i)})
+		ecs.set_part(&cmds, a, .Position, Position{f32(i), f32(-i)})
 	}
 
 	testing.expect_value(t, len(cmds.cmds), 100)
 	for cmd, i in cmds.cmds {
-		set := cmd.(ecs.Cmd_Set(Kind))
+		set := cmd.(ecs.Cmd_Set_Part(Kind))
 		got := get_part(&cmds, set.offset, Position)
 		testing.expect_value(t, got, Position{f32(i), f32(-i)})
 	}
@@ -128,11 +128,11 @@ commands_set_handles_zero_sized_part :: proc(t: ^testing.T) {
 	ecs.commands_init(&cmds)
 	defer ecs.commands_destroy(&cmds)
 
-	ecs.set(&cmds, a, .Tag, Tag{})
-	ecs.set(&cmds, a, .Tag)
+	ecs.set_part(&cmds, a, .Tag, Tag{})
+	ecs.set_part(&cmds, a, .Tag)
 
 	for cmd in cmds.cmds {
-		set := cmd.(ecs.Cmd_Set(Kind))
+		set := cmd.(ecs.Cmd_Set_Part(Kind))
 		testing.expect_value(t, set.size, 0)
 		testing.expect_value(t, len(ecs.commands_get_bytes(&cmds, set.offset, set.size)), 0)
 	}
@@ -147,11 +147,11 @@ commands_parts_read_at_misaligned_offset :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	// A single byte first pushes the next part to an odd offset.
-	ecs.set(&cmds, a, .Tag, u8(7))
-	ecs.set(&cmds, a, .Target, Aligned{value = 42})
+	ecs.set_part(&cmds, a, .Tag, u8(7))
+	ecs.set_part(&cmds, a, .Target, Aligned{value = 42})
 
-	byte_cmd := cmds.cmds[0].(ecs.Cmd_Set(Kind))
-	aligned_cmd := cmds.cmds[1].(ecs.Cmd_Set(Kind))
+	byte_cmd := cmds.cmds[0].(ecs.Cmd_Set_Part(Kind))
+	aligned_cmd := cmds.cmds[1].(ecs.Cmd_Set_Part(Kind))
 
 	testing.expect_value(t, aligned_cmd.offset, 1)
 	testing.expect_value(t, get_part(&cmds, byte_cmd.offset, u8), 7)
@@ -167,9 +167,9 @@ commands_skips_nil_things :: proc(t: ^testing.T) {
 
 	ecs.kill(&cmds, ecs.THING_NIL)
 	ecs.kill_tree(&cmds, .Transform, ecs.THING_NIL)
-	ecs.set(&cmds, ecs.THING_NIL, .Tag)
-	ecs.set(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
-	ecs.remove(&cmds, ecs.THING_NIL, .Position)
+	ecs.set_part(&cmds, ecs.THING_NIL, .Tag)
+	ecs.set_part(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
+	ecs.remove_part(&cmds, ecs.THING_NIL, .Position)
 	ecs.attach(&cmds, .Transform, ecs.THING_NIL, a)
 	ecs.attach(&cmds, .Transform, a, ecs.THING_NIL)
 	ecs.detach(&cmds, .Transform, ecs.THING_NIL)

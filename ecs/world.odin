@@ -250,12 +250,12 @@ world_count_parts :: proc(world: ^World($K), kind: K) -> int {
 	return part_pool_count_parts(&world.part_pool, kind)
 }
 
-/* See set. */
+/* See set_part. */
 world_set_zero :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	return set_raw(world, thing, kind, nil)
 }
 
-/* See set. */
+/* See set_part. */
 world_set_value :: proc(
 	world: ^World($K),
 	thing: Thing,
@@ -270,8 +270,8 @@ world_set_value :: proc(
 	return set_raw(world, thing, kind, &part)
 }
 
-/* See remove. */
-world_remove :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+/* See remove_part. */
+world_remove_part :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
 	if !part_pool_remove(&world.part_pool, thing, kind) do return false
 
 	archetype_pool_remove(&world.archetype_pool, thing, kind)
@@ -302,7 +302,7 @@ world_sort_parts_by_depth :: proc(world: ^World($K), kind: K, hierarchy: K) {
 	// Depth, then thing idx, then the slot it came from.
 	max_depth: Hierarchy_Depth
 	for thing, slot in things {
-		depth, _ := hierarchy_set_depth(tree, thing)
+		depth, _ := hierarchy_set_get_depth(tree, thing)
 		max_depth = max(max_depth, depth)
 
 		keys[slot] =
@@ -326,7 +326,7 @@ Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
 For a part, it tracks which things had it written. Costs `thing_capacity / 8` bytes up front plus a list
 that grows to the most things marked between clears. Writes the world does itself mark a thing:
-`set`, applied or not. Writes through a pointer from `write_part` or `write_parts` mark nothing,
+`set_part`, applied or not. Writes through a pointer from `write_part` or `write_parts` mark nothing,
 call `dirty` for those.
 
 For a stash, it is one flag, set by `dirty` and by `set_stash`. Costs nothing.
@@ -558,12 +558,12 @@ world_get_hierarchy_order :: proc(world: ^World($K), kind: K) -> []Thing {
 
 /* See get_hierarchy_depths. */
 world_get_hierarchy_depths :: proc(world: ^World($K), kind: K) -> []Hierarchy_Depth {
-	return hierarchy_set_depths(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
+	return hierarchy_set_get_depths(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
 }
 
 /* See get_hierarchy_ends. */
 world_get_hierarchy_ends :: proc(world: ^World($K), kind: K) -> []Hierarchy_Pos {
-	return hierarchy_set_ends(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
+	return hierarchy_set_get_ends(hierarchy_pool_get_set(&world.hierarchy_pool, kind))
 }
 
 /* See get_subtree. */
@@ -571,7 +571,7 @@ world_get_subtree :: proc(world: ^World($K), kind: K, thing: Thing) -> []Thing {
 	set := hierarchy_pool_get_set(&world.hierarchy_pool, kind)
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return nil
 
-	return hierarchy_set_subtree(set, thing)
+	return hierarchy_set_get_subtree(set, thing)
 }
 
 /*
@@ -700,7 +700,7 @@ apply_commands :: proc(
 				world_kill(world, c.thing)
 			}
 
-		case Cmd_Set(K):
+		case Cmd_Set_Part(K):
 			part: rawptr
 			if c.size > 0 {
 				part_pool_assert_registered(&world.part_pool, c.kind)
@@ -719,11 +719,11 @@ apply_commands :: proc(
 				set_raw(world, c.thing, c.kind, part)
 			}
 
-		case Cmd_Remove(K):
+		case Cmd_Remove_Part(K):
 			when LOG {
-				world_remove_with_history(world, c.thing, c.kind, history)
+				world_remove_part_with_history(world, c.thing, c.kind, history)
 			} else {
-				world_remove(world, c.thing, c.kind)
+				world_remove_part(world, c.thing, c.kind)
 			}
 
 		case Cmd_Link(K):

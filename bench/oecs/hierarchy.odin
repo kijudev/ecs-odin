@@ -162,8 +162,8 @@ churn_case :: proc(s: ^Sampler, n: int) -> f64 {
 				if !ecs.is_alive(&w, parent) do parent = things[0]
 
 				t := ecs.spawn(&w)
-				ecs.set(&w, t, .Local, LOCAL)
-				ecs.set(&w, t, .Global, Vec2{})
+				ecs.set_part(&w, t, .Local, LOCAL)
+				ecs.set_part(&w, t, .Global, Vec2{})
 				ecs.attach(&w, .Transform, t, parent)
 				things[c] = t
 			}

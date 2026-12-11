@@ -53,8 +53,8 @@ static_allocator_is_only_used_in_setup_and_destroy :: proc(t: ^testing.T) {
 	root := ecs.world_spawn(&world)
 	for _ in 0 ..< 32 {
 		thing := ecs.world_spawn(&world)
-		ecs.set(&world, thing, .Position, Position{1, 2})
-		ecs.set(&world, thing, .Velocity, Velocity{3, 4})
+		ecs.set_part(&world, thing, .Position, Position{1, 2})
+		ecs.set_part(&world, thing, .Velocity, Velocity{3, 4})
 		ecs.attach(&world, .Transform, thing, root)
 	}
 	clear(&system_log)
@@ -97,7 +97,7 @@ reset_kills_everything_keeps_registrations :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
 	ecs.world_reset(&world)
 
 	testing.expect(t, !ecs.world_is_alive(&world, thing))
@@ -154,11 +154,11 @@ world_get_part_kinds_follows_parts :: proc(t: ^testing.T) {
 	thing := ecs.spawn(&world)
 	testing.expect_value(t, ecs.get_part_kinds(&world, thing), bit_set[Kind]{})
 
-	ecs.set(&world, thing, .Position, Position{})
-	ecs.set(&world, thing, .Tag, Tag{})
+	ecs.set_part(&world, thing, .Position, Position{})
+	ecs.set_part(&world, thing, .Tag, Tag{})
 	testing.expect_value(t, ecs.get_part_kinds(&world, thing), bit_set[Kind]{.Position, .Tag})
 
-	ecs.remove(&world, thing, .Position)
+	ecs.remove_part(&world, thing, .Position)
 	testing.expect_value(t, ecs.get_part_kinds(&world, thing), bit_set[Kind]{.Tag})
 
 	// Hierarchy membership is not a part kind.
@@ -180,7 +180,7 @@ world_get_part_kinds_is_empty_for_dead_and_stale_things :: proc(t: ^testing.T) {
 	// The reused slot has parts, the stale thing must not see them.
 	reused := ecs.spawn(&world)
 	testing.expect_value(t, reused.idx, stale.idx)
-	ecs.set(&world, reused, .Position, Position{})
+	ecs.set_part(&world, reused, .Position, Position{})
 	testing.expect_value(t, ecs.get_part_kinds(&world, reused), bit_set[Kind]{.Position})
 	testing.expect_value(t, ecs.get_part_kinds(&world, stale), bit_set[Kind]{})
 	testing.expect_value(t, ecs.get_part_kinds(&world, ecs.THING_NIL), bit_set[Kind]{})
@@ -207,7 +207,7 @@ world_get_hierarchy_kinds_follows_membership :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.get_hierarchy_kinds(&world, other), bit_set[Kind]{.Inside})
 
 	// Part kinds are not hierarchy kinds.
-	ecs.set(&world, child, .Position, Position{})
+	ecs.set_part(&world, child, .Position, Position{})
 	testing.expect_value(
 		t,
 		ecs.get_hierarchy_kinds(&world, child),
@@ -250,7 +250,7 @@ set_now_and_get_part :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
 
 	testing.expect(t, ecs.world_has_part(&world, thing, .Position))
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Velocity))
@@ -267,12 +267,12 @@ remove_now_removes_part :: proc(t: ^testing.T) {
 
 	thing := ecs.world_spawn(&world)
 	other := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{1, 2})
-	ecs.set(&world, thing, .Tag, Tag{})
-	ecs.set(&world, other, .Position, Position{3, 4})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Tag, Tag{})
+	ecs.set_part(&world, other, .Position, Position{3, 4})
 
-	testing.expect(t, ecs.world_remove(&world, thing, .Position))
-	testing.expect(t, !ecs.world_remove(&world, thing, .Position))
+	testing.expect(t, ecs.world_remove_part(&world, thing, .Position))
+	testing.expect(t, !ecs.world_remove_part(&world, thing, .Position))
 	testing.expect(t, !ecs.world_has_part(&world, thing, .Position))
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 
@@ -291,9 +291,9 @@ kill_now_removes_all_parts :: proc(t: ^testing.T) {
 
 	a := ecs.world_spawn(&world)
 	b := ecs.world_spawn(&world)
-	ecs.set(&world, a, .Position, Position{1, 1})
-	ecs.set(&world, a, .Velocity, Velocity{1, 1})
-	ecs.set(&world, b, .Position, Position{2, 2})
+	ecs.set_part(&world, a, .Position, Position{1, 1})
+	ecs.set_part(&world, a, .Velocity, Velocity{1, 1})
+	ecs.set_part(&world, b, .Position, Position{2, 2})
 
 	testing.expect(t, ecs.world_kill(&world, a))
 
@@ -321,7 +321,7 @@ kill_now_fails_for_dead_things :: proc(t: ^testing.T) {
 
 	// A stale thing must not kill the thing reusing its idx.
 	new := ecs.world_spawn(&world)
-	ecs.set(&world, new, .Position, Position{1, 2})
+	ecs.set_part(&world, new, .Position, Position{1, 2})
 	testing.expect(t, !ecs.world_kill(&world, old))
 	testing.expect(t, ecs.world_is_alive(&world, new))
 	testing.expect(t, ecs.world_has_part(&world, new, .Position))
@@ -340,7 +340,7 @@ set_zero_now_inserts_and_resets :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 
 	// On an existing part it zeroes the old value.
-	ecs.set(&world, thing, .Velocity, Velocity{1, 2})
+	ecs.set_part(&world, thing, .Velocity, Velocity{1, 2})
 	testing.expect(t, ecs.world_set_zero(&world, thing, .Velocity))
 	expect_part(t, &world, thing, .Velocity, Velocity{})
 	testing.expect_value(t, ecs.world_count_parts(&world, .Velocity), 1)
@@ -357,12 +357,12 @@ set_now_adds_or_overwrites :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Velocity, Velocity{1, 2})
-	testing.expect(t, ecs.set(&world, thing, .Velocity, Velocity{3, 4}))
+	ecs.set_part(&world, thing, .Velocity, Velocity{1, 2})
+	testing.expect(t, ecs.set_part(&world, thing, .Velocity, Velocity{3, 4}))
 	expect_part(t, &world, thing, .Velocity, Velocity{3, 4})
 
 	// A missing part is added.
-	testing.expect(t, ecs.set(&world, thing, .Position, Position{1, 2}))
+	testing.expect(t, ecs.set_part(&world, thing, .Position, Position{1, 2}))
 	expect_part(t, &world, thing, .Position, Position{1, 2})
 	testing.expect_value(
 		t,
@@ -378,14 +378,14 @@ set_now_skips_dead_stale_and_nil_things :: proc(t: ^testing.T) {
 	defer ecs.world_destroy(&world)
 
 	old := ecs.world_spawn(&world)
-	ecs.set(&world, old, .Position, Position{1, 2})
+	ecs.set_part(&world, old, .Position, Position{1, 2})
 	ecs.world_kill(&world, old)
 	new := ecs.world_spawn(&world)
 	testing.expect_value(t, new.idx, old.idx)
-	ecs.set(&world, new, .Position, Position{5, 6})
+	ecs.set_part(&world, new, .Position, Position{5, 6})
 
-	testing.expect(t, !ecs.set(&world, old, .Position, Position{7, 8}))
-	testing.expect(t, !ecs.set(&world, ecs.THING_NIL, .Position, Position{7, 8}))
+	testing.expect(t, !ecs.set_part(&world, old, .Position, Position{7, 8}))
+	testing.expect(t, !ecs.set_part(&world, ecs.THING_NIL, .Position, Position{7, 8}))
 	testing.expect(t, !ecs.world_set_zero(&world, old, .Tag))
 	expect_part(t, &world, new, .Position, Position{5, 6})
 	testing.expect_value(t, ecs.world_count_parts(&world, .Position), 1)
@@ -404,8 +404,8 @@ later_waits_for_apply :: proc(t: ^testing.T) {
 
 	thing := ecs.world_spawn(&world)
 	doomed := ecs.world_spawn(&world)
-	ecs.set(&world, doomed, .Position, Position{3, 4})
-	ecs.set(&cmds, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, doomed, .Position, Position{3, 4})
+	ecs.set_part(&cmds, thing, .Position, Position{1, 2})
 	ecs.commands_set_zero(&cmds, thing, .Tag)
 	ecs.commands_kill(&cmds, doomed)
 
@@ -432,7 +432,7 @@ later_supports_zero_sized_parts :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&cmds, thing, .Tag, Tag{})
+	ecs.set_part(&cmds, thing, .Tag, Tag{})
 	apply_cmds(&world, &cmds)
 
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
@@ -447,10 +447,10 @@ remove_later_removes_part :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{1, 2})
-	ecs.set(&world, thing, .Tag, Tag{})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Tag, Tag{})
 
-	ecs.commands_remove(&cmds, thing, .Position)
+	ecs.commands_remove_part(&cmds, thing, .Position)
 	testing.expect(t, ecs.world_has_part(&world, thing, .Position))
 
 	apply_cmds(&world, &cmds)
@@ -458,7 +458,7 @@ remove_later_removes_part :: proc(t: ^testing.T) {
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 
 	// Removing a missing part is skipped.
-	ecs.commands_remove(&cmds, thing, .Position)
+	ecs.commands_remove_part(&cmds, thing, .Position)
 	apply_cmds(&world, &cmds)
 	testing.expect(t, ecs.world_has_part(&world, thing, .Tag))
 }
@@ -472,8 +472,8 @@ set_later_overwrites_existing_part :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Velocity, Velocity{1, 2})
-	ecs.set(&cmds, thing, .Velocity, Velocity{3, 4})
+	ecs.set_part(&world, thing, .Velocity, Velocity{1, 2})
+	ecs.set_part(&cmds, thing, .Velocity, Velocity{3, 4})
 	expect_part(t, &world, thing, .Velocity, Velocity{1, 2})
 
 	apply_cmds(&world, &cmds)
@@ -491,8 +491,8 @@ set_later_adds_missing_part :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Tag, Tag{})
-	ecs.set(&cmds, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Tag, Tag{})
+	ecs.set_part(&cmds, thing, .Position, Position{1, 2})
 	apply_cmds(&world, &cmds)
 
 	expect_part(t, &world, thing, .Position, Position{1, 2})
@@ -512,9 +512,9 @@ set_later_after_remove_adds_part_back :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	thing := ecs.world_spawn(&world)
-	ecs.set(&world, thing, .Position, Position{1, 2})
-	ecs.commands_remove(&cmds, thing, .Position)
-	ecs.set(&cmds, thing, .Position, Position{3, 4})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
+	ecs.commands_remove_part(&cmds, thing, .Position)
+	ecs.set_part(&cmds, thing, .Position, Position{3, 4})
 	apply_cmds(&world, &cmds)
 
 	expect_part(t, &world, thing, .Position, Position{3, 4})
@@ -529,20 +529,20 @@ set_later_skips_dead_stale_and_nil_things :: proc(t: ^testing.T) {
 	defer ecs.commands_destroy(&cmds)
 
 	doomed := ecs.world_spawn(&world)
-	ecs.set(&world, doomed, .Position, Position{1, 2})
+	ecs.set_part(&world, doomed, .Position, Position{1, 2})
 	ecs.commands_kill(&cmds, doomed)
-	ecs.set(&cmds, doomed, .Position, Position{3, 4})
+	ecs.set_part(&cmds, doomed, .Position, Position{3, 4})
 
 	// A stale handle must not write to the thing that reused its idx.
 	old := ecs.world_spawn(&world)
 	ecs.world_kill(&world, old)
 	new := ecs.world_spawn(&world)
 	testing.expect_value(t, new.idx, old.idx)
-	ecs.set(&world, new, .Position, Position{5, 6})
-	ecs.set(&cmds, old, .Position, Position{7, 8})
+	ecs.set_part(&world, new, .Position, Position{5, 6})
+	ecs.set_part(&cmds, old, .Position, Position{7, 8})
 
 	// THING_NIL is never recorded.
-	ecs.set(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
+	ecs.set_part(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
 	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 
 	apply_cmds(&world, &cmds)
@@ -564,17 +564,17 @@ apply_keeps_record_order :: proc(t: ^testing.T) {
 	b := ecs.world_spawn(&world)
 
 	// Set then kill: the set happens, then the kill removes it.
-	ecs.set(&cmds, a, .Position, Position{1, 2})
+	ecs.set_part(&cmds, a, .Position, Position{1, 2})
 	ecs.commands_kill(&cmds, a)
 
 	// Kill then set: the set is skipped, the thing is dead by then.
 	ecs.commands_kill(&cmds, b)
-	ecs.set(&cmds, b, .Position, Position{3, 4})
+	ecs.set_part(&cmds, b, .Position, Position{3, 4})
 
 	// Set twice: the last one wins.
 	c := ecs.world_spawn(&world)
-	ecs.set(&cmds, c, .Position, Position{5, 6})
-	ecs.set(&cmds, c, .Position, Position{7, 8})
+	ecs.set_part(&cmds, c, .Position, Position{5, 6})
+	ecs.set_part(&cmds, c, .Position, Position{7, 8})
 
 	apply_cmds(&world, &cmds)
 
@@ -596,12 +596,12 @@ later_skips_stale_and_nil_things :: proc(t: ^testing.T) {
 	ecs.world_kill(&world, old)
 	new := ecs.world_spawn(&world)
 
-	ecs.set(&cmds, old, .Position, Position{1, 2})
+	ecs.set_part(&cmds, old, .Position, Position{1, 2})
 	ecs.commands_set_zero(&cmds, old, .Tag)
 	ecs.commands_kill(&cmds, old)
 
 	// THING_NIL is never recorded.
-	ecs.set(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
+	ecs.set_part(&cmds, ecs.THING_NIL, .Position, Position{1, 2})
 	ecs.commands_kill(&cmds, ecs.THING_NIL)
 	testing.expect_value(t, ecs.commands_count_cmds(&cmds), 3)
 
@@ -623,11 +623,11 @@ apply_runs_and_keeps_commands :: proc(t: ^testing.T) {
 
 	a := ecs.world_spawn(&world)
 	b := ecs.world_spawn(&world)
-	ecs.set(&world, b, .Tag, Tag{})
+	ecs.set_part(&world, b, .Tag, Tag{})
 
-	ecs.set(&cmds, a, .Position, Position{1, 2})
-	ecs.set(&cmds, a, .Velocity)
-	ecs.remove(&cmds, b, .Tag)
+	ecs.set_part(&cmds, a, .Position, Position{1, 2})
+	ecs.set_part(&cmds, a, .Velocity)
+	ecs.remove_part(&cmds, b, .Tag)
 
 	ecs.apply(&world, &cmds)
 
@@ -652,7 +652,7 @@ apply_replays_into_many_worlds :: proc(t: ^testing.T) {
 	thing := ecs.world_spawn(&first)
 	testing.expect_value(t, ecs.world_spawn(&second), thing)
 
-	ecs.set(&cmds, thing, .Position, Position{1, 2})
+	ecs.set_part(&cmds, thing, .Position, Position{1, 2})
 
 	ecs.apply(&first, &cmds)
 	ecs.apply(&second, &cmds)
@@ -707,7 +707,7 @@ system_target: ecs.Thing
 @(private = "file")
 tag_later_system :: proc(stuff: Stuff) {
 	append(&system_log, 10)
-	ecs.set(ecs.write_stash(stuff, .Cmds, Commands), system_target, .Tag)
+	ecs.set_part(ecs.write_stash(stuff, .Cmds, Commands), system_target, .Tag)
 }
 
 @(private = "file")
@@ -955,7 +955,7 @@ kill_tree_now_kills_the_subtree_only :: proc(t: ^testing.T) {
 	ecs.attach(&world, .Transform, e, c)
 	ecs.attach(&world, .Transform, f, b)
 	ecs.attach(&world, .Transform, g, a)
-	for thing in things do ecs.set(&world, thing, .Velocity, Velocity{})
+	for thing in things do ecs.set_part(&world, thing, .Velocity, Velocity{})
 
 	testing.expect(t, ecs.kill_tree(&world, .Transform, b))
 	ecs.world_rebuild_hierarchy(&world, .Transform)
@@ -1377,7 +1377,7 @@ apply_wrong_type_of_same_size_asserts :: proc(t: ^testing.T) {
 	thing := ecs.world_spawn(&world)
 	cmds: Commands
 	ecs.commands_init(&cmds, allocator = allocator)
-	ecs.set(&cmds, thing, .Target, Velocity{1, 2})
+	ecs.set_part(&cmds, thing, .Target, Velocity{1, 2})
 
 	testing.expect_assert_message(t, "Command value is a Velocity, not the registered Position.")
 	ecs.apply(&world, &cmds)
@@ -1498,7 +1498,7 @@ apply_buffer_part_size_mismatch_asserts :: proc(t: ^testing.T) {
 	thing := ecs.world_spawn(&world)
 	cmds: Commands
 	ecs.commands_init(&cmds, allocator = allocator)
-	ecs.set(&cmds, thing, .Position, u8(7))
+	ecs.set_part(&cmds, thing, .Position, u8(7))
 
 	testing.expect_assert_message(
 		t,
@@ -1520,7 +1520,7 @@ apply_unregistered_part_kind_asserts :: proc(t: ^testing.T) {
 	thing := ecs.world_spawn(&world)
 	cmds: Commands
 	ecs.commands_init(&cmds, allocator = allocator)
-	ecs.set(&cmds, thing, .Health, Health{})
+	ecs.set_part(&cmds, thing, .Health, Health{})
 
 	testing.expect_assert_message(t, "Part kind Health is not registered.")
 	ecs.apply(&world, &cmds)
@@ -1576,7 +1576,7 @@ is_dirty_of_a_kind_follows_its_role :: proc(t: ^testing.T) {
 	// Part: any thing marked since the clear.
 	thing := ecs.spawn(&world)
 	testing.expect(t, !ecs.is_dirty(&world, .Position))
-	ecs.set(&world, thing, .Position, Position{1, 2})
+	ecs.set_part(&world, thing, .Position, Position{1, 2})
 	testing.expect(t, ecs.is_dirty(&world, .Position))
 	ecs.world_clear_dirty(&world, .Position)
 	testing.expect(t, !ecs.is_dirty(&world, .Position))

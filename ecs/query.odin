@@ -291,7 +291,7 @@ Asserts:
 */
 hierarchy_query_get_depth :: proc(query: ^Hierarchy_Query($K)) -> Hierarchy_Depth {
 	assert_current(&query.base)
-	return hierarchy_set_depths(query.set)[query.pos - 1]
+	return hierarchy_set_get_depths(query.set)[query.pos - 1]
 }
 
 /*
@@ -304,7 +304,7 @@ Asserts:
 */
 hierarchy_query_skip_subtree :: proc(query: ^Hierarchy_Query($K)) {
 	assert_current(&query.base)
-	query.pos = int(hierarchy_set_ends(query.set)[query.pos - 1])
+	query.pos = int(hierarchy_set_get_ends(query.set)[query.pos - 1])
 }
 
 // >------------------------------------------------------------------ Internals

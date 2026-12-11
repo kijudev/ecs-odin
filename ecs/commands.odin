@@ -30,7 +30,7 @@ Cmd_Kill :: struct {
 Sets `thing`'s part of `kind`, adding it or overwriting the one it has, to the `size` bytes at
 `offset` in `bytes`. A `size` of 0 zeroes it.
 */
-Cmd_Set :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+Cmd_Set_Part :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing:  Thing,
 	kind:   K,
 	offset: Cmd_Offset,
@@ -39,7 +39,7 @@ Cmd_Set :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 }
 
 /* Removes `thing`'s part of `kind`. */
-Cmd_Remove :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+Cmd_Remove_Part :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing: Thing,
 	kind:  K,
 }
@@ -71,8 +71,8 @@ Cmd_Set_Stash :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 /* A recorded change to a world. */
 Cmd :: union($K: typeid) where intrinsics.type_is_enum(K) {
 	Cmd_Kill,
-	Cmd_Set(K),
-	Cmd_Remove(K),
+	Cmd_Set_Part(K),
+	Cmd_Remove_Part(K),
 	Cmd_Link(K),
 	Cmd_Kill_Tree(K),
 	Cmd_Set_Stash(K),
@@ -153,16 +153,16 @@ commands_kill_tree :: proc(commands: ^Commands($K), kind: K, thing: Thing) {
 	record(commands, Cmd_Kill_Tree(K){kind = kind, thing = thing})
 }
 
-/* See set. */
+/* See set_part. */
 commands_set_zero :: proc(commands: ^Commands($K), thing: Thing, kind: K) {
 	if thing == THING_NIL do return
 	record(
 		commands,
-		Cmd_Set(K){thing = thing, kind = kind, offset = Cmd_Offset(len(commands.bytes))},
+		Cmd_Set_Part(K){thing = thing, kind = kind, offset = Cmd_Offset(len(commands.bytes))},
 	)
 }
 
-/* See set. */
+/* See set_part. */
 commands_set_value :: proc(
 	commands: ^Commands($K),
 	thing: Thing,
@@ -177,7 +177,7 @@ commands_set_value :: proc(
 
 	part := part
 	offset := record_value(commands, &part, size_of(T))
-	cmd := Cmd_Set(K) {
+	cmd := Cmd_Set_Part(K) {
 		thing  = thing,
 		kind   = kind,
 		offset = offset,
@@ -187,10 +187,10 @@ commands_set_value :: proc(
 	record(commands, cmd)
 }
 
-/* See remove. */
-commands_remove :: proc(commands: ^Commands($K), thing: Thing, kind: K) {
+/* See remove_part. */
+commands_remove_part :: proc(commands: ^Commands($K), thing: Thing, kind: K) {
 	if thing == THING_NIL do return
-	record(commands, Cmd_Remove(K){thing = thing, kind = kind})
+	record(commands, Cmd_Remove_Part(K){thing = thing, kind = kind})
 }
 
 /* See attach. */
