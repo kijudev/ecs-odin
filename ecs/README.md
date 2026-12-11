@@ -186,9 +186,9 @@ ecs.history_init(&history, max_steps = 100)
 
 ecs.set(&world, thing, .Position, Position{3, 4}, &history)  // logged
 ecs.kill(&world, other, &history)
-ecs.commit(&world, &history)                                  // one undo step
-ecs.undo(&world, &history)
-ecs.redo(&world, &history)
+ecs.commit(&history, &world)                                  // one undo step
+ecs.undo(&history, &world)
+ecs.redo(&history, &world)
 ```
 
 - **Logging**: `spawn`, `set`, `remove`, `kill`, `kill_tree`, `attach`, `detach`, `set_stash` and

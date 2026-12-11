@@ -54,28 +54,28 @@ history_undo_redo_parts :: proc(t: ^testing.T) {
 
 	thing := ecs.spawn(&world)
 	testing.expect(t, ecs.set(&world, thing, .Position, Position{1, 2}, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.set(&world, thing, .Position, Position{3, 4}, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect(t, ecs.remove(&world, thing, .Position, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.set(&world, thing, .Tag, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect_value(t, ecs.history_count_undo(&history), 4)
 
-	testing.expect(t, ecs.undo(&world, &history))
+	testing.expect(t, ecs.undo(&history, &world))
 	testing.expect(t, !ecs.has_part(&world, thing, .Tag))
-	testing.expect(t, ecs.undo(&world, &history))
+	testing.expect(t, ecs.undo(&history, &world))
 	expect_part(t, &world, thing, .Position, Position{3, 4})
-	testing.expect(t, ecs.undo(&world, &history))
+	testing.expect(t, ecs.undo(&history, &world))
 	expect_part(t, &world, thing, .Position, Position{1, 2})
-	testing.expect(t, ecs.undo(&world, &history))
+	testing.expect(t, ecs.undo(&history, &world))
 	testing.expect(t, !ecs.has_part(&world, thing, .Position))
-	testing.expect(t, !ecs.undo(&world, &history))
+	testing.expect(t, !ecs.undo(&history, &world))
 	testing.expect_value(t, ecs.history_count_redo(&history), 4)
 
-	for _ in 0 ..< 4 do testing.expect(t, ecs.redo(&world, &history))
-	testing.expect(t, !ecs.redo(&world, &history))
+	for _ in 0 ..< 4 do testing.expect(t, ecs.redo(&history, &world))
+	testing.expect(t, !ecs.redo(&history, &world))
 	testing.expect(t, !ecs.has_part(&world, thing, .Position))
 	testing.expect(t, ecs.has_part(&world, thing, .Tag))
 }
@@ -90,11 +90,11 @@ history_commit_groups_changes :: proc(t: ^testing.T) {
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.set(&world, a, .Position, Position{1, 1}, &history)
 	ecs.set(&world, b, .Position, Position{2, 2}, &history)
-	ecs.commit(&world, &history)
-	ecs.commit(&world, &history) // nothing logged, no step
+	ecs.commit(&history, &world)
+	ecs.commit(&history, &world) // nothing logged, no step
 	testing.expect_value(t, ecs.history_count_undo(&history), 1)
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect(t, !ecs.has_part(&world, a, .Position))
 	testing.expect(t, !ecs.has_part(&world, b, .Position))
 
@@ -102,7 +102,7 @@ history_commit_groups_changes :: proc(t: ^testing.T) {
 	ecs.kill(&world, b)
 	testing.expect(t, !ecs.set(&world, b, .Position, Position{}, &history))
 	testing.expect(t, !ecs.remove(&world, a, .Position, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect_value(t, ecs.history_count_redo(&history), 1)
 }
 
@@ -115,19 +115,19 @@ history_spawn_and_kill :: proc(t: ^testing.T) {
 
 	thing := ecs.spawn(&world, &history)
 	ecs.set(&world, thing, .Position, Position{1, 2}, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect(t, ecs.kill(&world, thing, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect(t, !ecs.is_alive(&world, thing))
 	testing.expect_value(t, count_held(&world), 1)
 
 	// Undo brings back the same thing, redo kills it again.
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect(t, ecs.is_alive(&world, thing))
 	expect_part(t, &world, thing, .Position, Position{1, 2})
 	testing.expect_value(t, count_held(&world), 0)
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect(t, !ecs.is_alive(&world, thing))
 	testing.expect_value(t, count_held(&world), 1)
 
@@ -135,8 +135,8 @@ history_spawn_and_kill :: proc(t: ^testing.T) {
 	other := ecs.spawn(&world)
 	testing.expect(t, other.idx != thing.idx)
 
-	ecs.redo(&world, &history)
-	ecs.redo(&world, &history)
+	ecs.redo(&history, &world)
+	ecs.redo(&history, &world)
 	testing.expect(t, !ecs.is_alive(&world, thing))
 	testing.expect_value(t, ecs.count_parts(&world, .Position), 0)
 }
@@ -150,8 +150,8 @@ history_new_change_drops_redo :: proc(t: ^testing.T) {
 
 	other := ecs.spawn(&world)
 	ecs.spawn(&world, &history)
-	ecs.commit(&world, &history)
-	ecs.undo(&world, &history)
+	ecs.commit(&history, &world)
+	ecs.undo(&history, &world)
 	testing.expect_value(t, count_held(&world), 1)
 
 	ecs.set(&world, other, .Tag, &history)
@@ -168,22 +168,22 @@ history_max_steps_drops_oldest :: proc(t: ^testing.T) {
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.kill(&world, a, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.set(&world, b, .Position, Position{1, 1}, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.set(&world, b, .Position, Position{2, 2}, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 
 	// The kill step is gone and its thing released.
 	testing.expect_value(t, ecs.history_count_undo(&history), 2)
 	testing.expect_value(t, count_held(&world), 0)
 
 	// The values kept their place after the shift.
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	expect_part(t, &world, b, .Position, Position{1, 1})
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect(t, !ecs.has_part(&world, b, .Position))
-	testing.expect(t, !ecs.undo(&world, &history))
+	testing.expect(t, !ecs.undo(&history, &world))
 }
 
 @(test)
@@ -195,11 +195,11 @@ history_reset_releases_held :: proc(t: ^testing.T) {
 
 	a, b := ecs.spawn(&world), ecs.spawn(&world)
 	ecs.kill(&world, a, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.kill(&world, b, &history)
 	testing.expect_value(t, count_held(&world), 2)
 
-	ecs.history_reset(&world, &history)
+	ecs.history_reset(&history, &world)
 	testing.expect_value(t, count_held(&world), 0)
 	testing.expect_value(t, ecs.history_count_undo(&history), 0)
 	testing.expect_value(t, len(history.logs), 0)
@@ -216,14 +216,14 @@ history_stash_undo_redo :: proc(t: ^testing.T) {
 	ecs.world_register_dirty(&world, .Time)
 
 	ecs.set_stash(&world, .Time, Time{delta = 1}, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.world_clear_dirty(&world, .Time)
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{})
 	testing.expect(t, ecs.is_dirty(&world, .Time))
 
-	ecs.redo(&world, &history)
+	ecs.redo(&history, &world)
 	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 1})
 }
 
@@ -240,15 +240,15 @@ history_detach_keeps_sibling_order :: proc(t: ^testing.T) {
 	for child in ([]ecs.Thing{a, b, c}) do ecs.attach(&world, .Transform, child, p)
 
 	testing.expect(t, ecs.detach(&world, .Transform, b, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	kids := children(&world, p)
 	expect_things(t, kids[:], {a, c})
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	kids = children(&world, p)
 	expect_things(t, kids[:], {a, b, c})
 
-	ecs.redo(&world, &history)
+	ecs.redo(&history, &world)
 	kids = children(&world, p)
 	expect_things(t, kids[:], {a, c})
 }
@@ -268,11 +268,11 @@ history_attach_restores_pruned_root :: proc(t: ^testing.T) {
 
 	// Moving r2's only child drops r2 out of the hierarchy.
 	ecs.attach(&world, .Transform, x, r1, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	top := roots(&world)
 	expect_things(t, top[:], {r1, r3})
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	top = roots(&world)
 	expect_things(t, top[:], {r1, r2, r3})
 	kids := children(&world, r1)
@@ -301,11 +301,11 @@ history_kill_restores_links :: proc(t: ^testing.T) {
 	ecs.set(&world, b, .Position, Position{1, 2})
 
 	ecs.kill(&world, b, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	top := roots(&world)
 	expect_things(t, top[:], {a}) // d and e are leaves, so they dropped out
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	top = roots(&world)
 	expect_things(t, top[:], {a})
 	kids := children(&world, a)
@@ -314,7 +314,7 @@ history_kill_restores_links :: proc(t: ^testing.T) {
 	expect_things(t, kids[:], {d, e})
 	expect_part(t, &world, b, .Position, Position{1, 2})
 
-	ecs.redo(&world, &history)
+	ecs.redo(&history, &world)
 	testing.expect(t, !ecs.is_alive(&world, b))
 	kids = children(&world, a)
 	expect_things(t, kids[:], {c})
@@ -333,10 +333,10 @@ history_kill_tree_restores_subtree :: proc(t: ^testing.T) {
 	ecs.attach(&world, .Transform, c, a)
 
 	testing.expect(t, ecs.kill_tree(&world, .Transform, a, &history))
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect_value(t, ecs.count_alive(&world), 1)
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect_value(t, ecs.count_alive(&world), 4)
 	kids := children(&world, r)
 	expect_things(t, kids[:], {a})
@@ -363,10 +363,10 @@ history_logs_applied_commands :: proc(t: ^testing.T) {
 	ecs.kill(&cmds, b)
 
 	ecs.apply(&world, &cmds, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	testing.expect(t, !ecs.is_alive(&world, b))
 
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.expect(t, ecs.is_alive(&world, b))
 	testing.expect(t, !ecs.has_part(&world, a, .Position))
 	testing.expect_value(t, ecs.get_parent(&world, .Transform, a), ecs.THING_NIL)
@@ -392,7 +392,7 @@ flush_with_history :: proc(stuff: Stuff) {
 	history := ecs.write_stash(stuff, .Undo, History)
 	ecs.apply(stuff.world, cmds, history)
 	ecs.commands_reset(cmds)
-	ecs.commit(stuff.world, history)
+	ecs.commit(history, stuff.world)
 }
 
 @(test)
@@ -415,7 +415,7 @@ history_logs_from_systems :: proc(t: ^testing.T) {
 
 	// The direct set and the applied one land in the same step.
 	testing.expect_value(t, ecs.history_count_undo(history), 1)
-	ecs.undo(&world, history)
+	ecs.undo(history, &world)
 	testing.expect(t, !ecs.has_part(&world, history_target, .Position))
 	testing.expect(t, !ecs.has_part(&world, history_target, .Tag))
 }
@@ -465,7 +465,7 @@ history_undo_uncommitted_asserts :: proc(t: ^testing.T) {
 		t,
 		"History has changes that are not committed, call commit first.",
 	)
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.fail_now(t, "The call did not assert.")
 }
 
@@ -481,13 +481,13 @@ history_undo_spawn_with_unlogged_parts_asserts :: proc(t: ^testing.T) {
 	ecs.world_register_part(&world, .Tag, Tag)
 	ecs.history_init(&history, allocator = allocator)
 	thing := ecs.spawn(&world, &history)
-	ecs.commit(&world, &history)
+	ecs.commit(&history, &world)
 	ecs.set(&world, thing, .Tag)
 
 	testing.expect_assert_message(
 		t,
 		"Cannot undo spawning thing 1, it has parts or links the history didn't log.",
 	)
-	ecs.undo(&world, &history)
+	ecs.undo(&history, &world)
 	testing.fail_now(t, "The call did not assert.")
 }

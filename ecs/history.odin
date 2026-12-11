@@ -120,7 +120,7 @@ history_destroy :: proc(history: ^History($K)) {
 }
 
 /* Drops every log and step and releases the things the history holds, keeping the memory. */
-history_reset :: proc(world: ^World($K), history: ^History(K)) {
+history_reset :: proc(history: ^History($K), world: ^World(K)) {
 	applied := step_end(history, history.cursor).logs
 	committed := step_end(history, len(history.steps)).logs
 	release_held(world, history.logs[:applied], true)
@@ -134,7 +134,7 @@ history_reset :: proc(world: ^World($K), history: ^History(K)) {
 }
 
 /* See commit. */
-history_commit :: proc(world: ^World($K), history: ^History(K)) {
+history_commit :: proc(history: ^History($K), world: ^World(K)) {
 	if len(history.logs) == step_end(history, len(history.steps)).logs do return
 
 	step := History_Step{len(history.logs), len(history.bytes)}
@@ -147,7 +147,7 @@ history_commit :: proc(world: ^World($K), history: ^History(K)) {
 }
 
 /* See undo. */
-history_undo :: proc(world: ^World($K), history: ^History(K)) -> bool {
+history_undo :: proc(history: ^History($K), world: ^World(K)) -> bool {
 	assert_committed(history)
 	if history.cursor == 0 do return false
 
@@ -160,7 +160,7 @@ history_undo :: proc(world: ^World($K), history: ^History(K)) -> bool {
 }
 
 /* See redo. */
-history_redo :: proc(world: ^World($K), history: ^History(K)) -> bool {
+history_redo :: proc(history: ^History($K), world: ^World(K)) -> bool {
 	assert_committed(history)
 	if history.cursor == len(history.steps) do return false
 
