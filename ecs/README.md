@@ -176,22 +176,73 @@ applied with `apply(&world, &cmds)`.
 - **Values** are copied into one packed byte buffer and must fit `COMMANDS_MAX_PART_SIZE`
   (checked at compile time).
 
+# History
+
+`History(K)` is opt-in undo and redo. It lives outside the world; you own it.
+
+```odin
+history: ecs.History(Kind)
+ecs.history_init(&history, max_steps = 100)
+
+ecs.set(&world, thing, .Position, Position{3, 4}, &history)  // logged
+ecs.kill(&world, other, &history)
+ecs.commit(&world, &history)                                  // one undo step
+ecs.undo(&world, &history)
+ecs.redo(&world, &history)
+```
+
+- **Logging**: `spawn`, `set`, `remove`, `kill`, `kill_tree`, `attach`, `detach`, `set_stash` and
+  `apply` take a `History` as their last argument, on a world or a stuff. The overloads resolve at
+  compile time; calls without one cost nothing.
+- **Steps**: `commit` closes everything logged since the last commit into one step. `undo` and
+  `redo` move one step and assert that everything is committed. A new logged change drops the
+  undone steps. `max_steps` drops the oldest on commit (0 = unlimited).
+- **Logs**: `Log_Spawn`, `Log_Kill`, `Log_Part` and `Log_Stash` (old and new value; an absent part
+  value means no part) and `Log_Link` (where a thing was in a hierarchy). A kill is logged piece by
+  piece: its links, its parts, then the kill.
+- **Exact undo**: a killed thing's slot is held, so undo revives the same `Thing`. Hierarchy links go
+  back to the same sibling and root positions.
+- **Release**: held slots are freed when their log is dropped: by a trim, a dropped redo branch or
+  `history_reset`. Call `history_reset` before `history_destroy` if the world lives on.
+
+Limits:
+
+- Unlogged changes to things in the history break undo.
+- Pointer writes (`write_part`, `write_parts`, `write_stash`) aren't logged; use `set`.
+- Undo restores values, not the order inside part sets: a sorted kind is unsorted after it.
+
 # Systems
 
 ```odin
-ecs.world_schedule(&world, move, "move", reads = {.Velocity}, writes = {.Position})
-ecs.world_schedule_apply(&world, "apply")
+ecs.world_register_stash(&world, .Cmds, ecs.Commands(Kind))
+ecs.commands_init(ecs.write_stash(&world, .Cmds, ecs.Commands(Kind)))
+
+ecs.world_schedule(&world, reap, "reap", reads = {.Health}, writes = {.Cmds})
+ecs.world_schedule_exclusive(&world, flush, "flush")
 ecs.world_run_sync(&world)
+
+reap :: proc(stuff: Stuff) {
+	ecs.kill(ecs.write_stash(stuff, .Cmds, ecs.Commands(Kind)), thing)
+}
+
+flush :: proc(stuff: Stuff) {
+	cmds := ecs.write_stash(stuff, .Cmds, ecs.Commands(Kind))
+	ecs.apply(stuff.world, cmds)
+	ecs.commands_reset(cmds)
+}
 ```
 
 - Systems conflict when one writes a kind the other reads or writes. Conflicting systems run in
   schedule order. Everything runs on one thread for now.
 - Sync points write every kind, so they run alone:
   - `world_schedule_barrier` only orders.
-  - `world_schedule_apply` applies `stuff.cmds` and resets it.
-  - `world_schedule_exclusive` runs any system alone, e.g. one that rebuilds hierarchies.
-- `stuff.cmds` points to `world.system_cmds`, the `Commands` all systems record into.
-  `world_reset` drops it along with every thing and stash value; registrations and systems stay.
+  - `world_schedule_exclusive` runs any system alone and it may use `stuff.world`: applying
+    commands, committing a history, rebuilding hierarchies.
+- The world has no command buffer or history of its own. Keep `Commands` and `History` in stashes
+  (or anywhere else); systems reach them with `write_stash`. Systems sharing one `Commands` are
+  ordered by it, give groups of systems their own to keep them apart.
+- `world_reset` and `world_destroy` don't free what stashes own: reset or destroy `Commands` and
+  `History` in stashes yourself first.
 
 ## Access
 
@@ -202,10 +253,10 @@ against it:
 - Mutations, `write_*` and `dirty` need `writes`. So `writes` implies `reads`.
 - `kill` and `kill_tree` check the thing's whole footprint: every part kind and hierarchy it is
   in, for every thing in the subtree.
-- Recording into `stuff.cmds` needs nothing: it is applied at a sync point.
+- Recording into `Commands` from a stash needs only that stash in `writes`, not the kinds the
+  commands touch: they are applied later by an exclusive system.
 
-So changes on the stuff are barriers between systems and recorded changes are free. Messages name
-the system: "System move writes Position without declaring it in writes."
+Messages name the system: "System move writes Position without declaring it in writes."
 
 These checks catch honest mistakes; they are not a sandbox. `stuff.world`,
 `stuff_make_unrestricted` and writing through a `get_parts` slice all bypass them.
@@ -248,10 +299,9 @@ instead.
 
 **Dynamic:**
 
-- `system_cmds`: `32 × cmd_capacity + cmd_parts_capacity`, 12 KiB, grows to its peak.
 - Each part kind: 64 KiB per index page in use (up to 4 MiB), plus `4 + size_of(T)` bytes per
   part, with the capacity rounded up to a power of two.
 - Each dirty list: `4 ×` the most things marked between clears.
 
-Example: 4 kinds, one hierarchy and a 16 B part on 1000 things is 2.4 MiB static and 96 KiB
+Example: 4 kinds, one hierarchy and a 16 B part on 1000 things is 2.4 MiB static and 84 KiB
 dynamic.

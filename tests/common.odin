@@ -21,6 +21,8 @@ Kind :: enum {
 	Flag,
 	Big,
 	Marker,
+	Cmds,
+	Undo,
 
 	// Hierarchies
 	Transform,
@@ -118,7 +120,7 @@ init_test_world :: proc(world: ^World, allocator := context.allocator) {
 		world,
 		{
 			capacity = ecs.THING_POOL_MIN_CAPACITY,
-			stash_capacity = 64,
+			stash_capacity = 512,
 			static_allocator = allocator,
 			dynamic_allocator = allocator,
 		},
@@ -137,8 +139,30 @@ assert_allocator :: proc() -> mem.Allocator {
 	return mem.arena_allocator(&assert_arena)
 }
 
-/* Applies what was recorded into the world's `system_cmds` and resets it, like an apply system. */
-apply_system_cmds :: proc(world: ^World) {
-	ecs.apply(world, &world.system_cmds)
-	ecs.commands_reset(&world.system_cmds)
+/* Makes commands for a test, free them with `commands_destroy`. */
+make_cmds :: proc() -> Commands {
+	cmds: Commands
+	ecs.commands_init(&cmds)
+	return cmds
+}
+
+/* Applies the commands and resets them. */
+apply_cmds :: proc(world: ^World, cmds: ^Commands) {
+	ecs.apply(world, cmds)
+	ecs.commands_reset(cmds)
+}
+
+/* Registers the `.Cmds` stash systems record into, free it with `destroy_cmds_stash`. */
+register_cmds_stash :: proc(world: ^World) {
+	ecs.world_register_stash(world, .Cmds, Commands)
+	ecs.commands_init(ecs.write_stash(world, .Cmds, Commands))
+}
+
+destroy_cmds_stash :: proc(world: ^World) {
+	ecs.commands_destroy(ecs.write_stash(world, .Cmds, Commands))
+}
+
+/* Applies and resets the `.Cmds` stash. Schedule it with `world_schedule_exclusive`. */
+flush_cmds :: proc(stuff: Stuff) {
+	apply_cmds(stuff.world, ecs.write_stash(stuff, .Cmds, Commands))
 }

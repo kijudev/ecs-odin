@@ -5,11 +5,15 @@ package ecs
 /*
 Spawns a thing with no parts.
 
+With a `History` as the last argument, the change is also logged, see `commit`.
+
 Returns THING_NIL when the thing pool is full. The world treats it as dead.
 */
 spawn :: proc {
 	world_spawn,
 	stuff_spawn,
+	world_spawn_with_history,
+	stuff_spawn_with_history,
 }
 
 /*
@@ -18,6 +22,8 @@ become roots.
 
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
 
 Returns false if the thing is already dead (world and stuff variants).
 
@@ -29,6 +35,8 @@ kill :: proc {
 	world_kill,
 	stuff_kill,
 	commands_kill,
+	world_kill_with_history,
+	stuff_kill_with_history,
 }
 
 /*
@@ -38,6 +46,8 @@ and its children there become roots.
 
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The descendants are the ones the thing has by then.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
 
 Returns false if the thing is already dead (world and stuff variants).
 
@@ -50,6 +60,8 @@ kill_tree :: proc {
 	world_kill_tree,
 	stuff_kill_tree,
 	commands_kill_tree,
+	world_kill_tree_with_history,
+	stuff_kill_tree_with_history,
 }
 
 /*
@@ -301,6 +313,8 @@ it has. Marks the thing dirty if `kind` is tracked.
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. The part is copied when recorded.
 
+With a `History` as the last argument, the change is also logged, see `commit`.
+
 Returns false if the thing is dead (world and stuff variants).
 
 Asserts:
@@ -315,6 +329,10 @@ set :: proc {
 	stuff_set_value,
 	commands_set_zero,
 	commands_set_value,
+	world_set_zero_with_history,
+	world_set_value_with_history,
+	stuff_set_zero_with_history,
+	stuff_set_value_with_history,
 }
 
 /*
@@ -322,6 +340,8 @@ Removes the thing's part.
 
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. A thing without the part by then is skipped too.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
 
 Returns false if the thing is dead or doesn't have the part (world and stuff variants).
 
@@ -333,6 +353,8 @@ remove :: proc {
 	world_remove,
 	stuff_remove,
 	commands_remove,
+	world_remove_with_history,
+	stuff_remove_with_history,
 }
 
 /*
@@ -411,6 +433,8 @@ children roots, see `kill_tree` to kill them too.
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply. It is also skipped if `parent` has become a descendant of `child` by then.
 
+With a `History` as the last argument, the change is also logged, see `commit`.
+
 Returns false if either thing is dead (world and stuff variants).
 
 Asserts:
@@ -423,6 +447,8 @@ attach :: proc {
 	world_attach,
 	stuff_attach,
 	commands_attach,
+	world_attach_with_history,
+	stuff_attach_with_history,
 }
 
 /*
@@ -432,6 +458,8 @@ children.
 
 `Commands` record it instead, to run when they are applied: a thing that is dead by
 then is skipped, and THING_NIL is not recorded at all. Kinds and types are checked on apply.
+
+With a `History` as the last argument, the change is also logged, see `commit`.
 
 Returns false if `child` is dead or has no parent (world and stuff variants).
 
@@ -443,6 +471,8 @@ detach :: proc {
 	world_detach,
 	stuff_detach,
 	commands_detach,
+	world_detach_with_history,
+	stuff_detach_with_history,
 }
 
 /*
@@ -693,6 +723,8 @@ Sets the stash to a copy of `stash`. Marks it dirty if `kind` is tracked.
 `Commands` record it instead, to run when they are applied. The stash is copied when
 recorded, and kind and type are checked on apply.
 
+With a `History` as the last argument, the change is also logged, see `commit`.
+
 Asserts:
 - `kind` is a registered stash.
 - `T` is the type `kind` was registered with.
@@ -702,11 +734,15 @@ set_stash :: proc {
 	world_set_stash,
 	stuff_set_stash,
 	commands_set_stash,
+	world_set_stash_with_history,
+	stuff_set_stash_with_history,
 }
 
 /*
 Applies the commands to the world in record order. They are left untouched, so they
 can be applied to several worlds or again later; reset them with `commands_reset` once done.
+
+With a `History` as the last argument, every change they make is also logged, see `commit`.
 
 Asserts:
 - every part and stash kind in the commands is registered, and the recorded values match its type.
@@ -714,4 +750,40 @@ Asserts:
 */
 apply :: proc {
 	world_apply,
+	world_apply_with_history,
+}
+
+// >-------------------------------------------------------------------- History
+
+/*
+Closes the changes logged since the last commit into one step, the unit `undo` and `redo` work
+in. Does nothing if nothing was logged. Drops the oldest step past the history's `max_steps`.
+*/
+commit :: proc {
+	history_commit,
+}
+
+/*
+Reverts the last applied step, through the normal world procs, so dirty marks fire.
+
+Returns false if there is nothing to undo.
+
+Asserts:
+- every change is committed.
+- the things the step touches are as it left them; unlogged changes to them break undo.
+*/
+undo :: proc {
+	history_undo,
+}
+
+/*
+Reapplies the last undone step. A new logged change drops the undone steps.
+
+Returns false if there is nothing to redo.
+
+Asserts:
+- every change is committed.
+*/
+redo :: proc {
+	history_redo,
 }

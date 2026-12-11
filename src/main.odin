@@ -15,6 +15,7 @@ Kind :: enum {
 	// Stashes
 	Time,
 	Gravity,
+	Cmds,
 }
 
 Kinds :: bit_set[Kind]
@@ -50,6 +51,7 @@ Gravity :: struct {
 
 World :: ecs.World(Kind)
 Stuff :: ecs.Stuff(Kind)
+Commands :: ecs.Commands(Kind)
 
 // >----------------------------------------------------------------------- Main
 
@@ -59,6 +61,7 @@ main :: proc() {
 	defer ecs.world_destroy(&world)
 
 	setup(&world)
+	defer ecs.commands_destroy(ecs.write_stash(&world, .Cmds, Commands))
 	seed(&world)
 
 	for _ in 0 ..< 5 do ecs.world_run_sync(&world)
@@ -75,17 +78,17 @@ setup :: proc(w: ^World) {
 	ecs.write_stash(w, .Time, Time).delta = 0.5
 	ecs.write_stash(w, .Gravity, Gravity).y = -10
 
-	ecs.world_schedule(w, system_tick, "system_tick", {}, {.Time})
-	ecs.world_schedule_apply(w, "apply_tick")
+	// Systems record deferred changes here; system_flush applies them.
+	ecs.world_register_stash(w, .Cmds, Commands)
+	ecs.commands_init(ecs.write_stash(w, .Cmds, Commands))
 
+	ecs.world_schedule(w, system_tick, "system_tick", {}, {.Time})
 	ecs.world_schedule(w, system_fall, "system_fall", {.Time, .Gravity}, {.Velocity})
 	ecs.world_schedule(w, system_move, "system_move", {.Time, .Velocity}, {.Position})
 	ecs.world_schedule(w, system_poison, "system_poison", {.Poisoned}, {.Health})
-	ecs.world_schedule_apply(w, "apply_update")
-
-	ecs.world_schedule(w, system_reap, "system_reap", {.Health}, {})
+	ecs.world_schedule(w, system_reap, "system_reap", {.Health}, {.Cmds})
 	ecs.world_schedule(w, system_report, "system_report", {.Time, .Position, .Health}, {})
-	ecs.world_schedule_apply(w, "apply_frame")
+	ecs.world_schedule_exclusive(w, system_flush, "system_flush")
 }
 
 seed :: proc(w: ^World) {
@@ -142,9 +145,15 @@ system_reap :: proc(stuff: Stuff) {
 	query := ecs.query_make(stuff, {.Health}, {})
 	for thing in ecs.iter(&query) {
 		if ecs.get_part(&query, .Health, Health).value <= 0 {
-			ecs.kill(stuff.cmds, thing)
+			ecs.kill(ecs.write_stash(stuff, .Cmds, Commands), thing)
 		}
 	}
+}
+
+system_flush :: proc(stuff: Stuff) {
+	cmds := ecs.write_stash(stuff, .Cmds, Commands)
+	ecs.apply(stuff.world, cmds)
+	ecs.commands_reset(cmds)
 }
 
 system_report :: proc(stuff: Stuff) {

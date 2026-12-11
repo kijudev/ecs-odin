@@ -14,12 +14,10 @@ A restricted stuff checks `access`: every proc taking a stuff asserts that the k
 are declared in its `reads` or `writes`. An unrestricted one, like what `stuff_make_unrestricted`
 gives, has full access.
 
-`cmds` is the world's `system_cmds`. Recording into it is deferred and needs no declaration,
-`world_schedule_apply` applies it.
+Systems record deferred changes into `Commands` kept in a stash, which an exclusive system applies.
 */
 Stuff :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	world:         ^World(K),
-	cmds:          ^Commands(K),
 	access:        Access(K),
 	is_restricted: bool,
 }
@@ -31,17 +29,12 @@ Makes a stuff for the world with full access. Systems get one from the world whe
 to what they declared.
 */
 stuff_make_unrestricted :: proc(world: ^World($K)) -> Stuff(K) {
-	return Stuff(K){world = world, cmds = &world.system_cmds}
+	return Stuff(K){world = world}
 }
 
 /* Makes a stuff for the world limited to `access`, the way a running system gets one. */
 stuff_make_restricted :: proc(world: ^World($K), access: Access(K)) -> Stuff(K) {
-	return Stuff(K) {
-		world = world,
-		cmds = &world.system_cmds,
-		access = access,
-		is_restricted = true,
-	}
+	return Stuff(K){world = world, access = access, is_restricted = true}
 }
 
 // >--------------------------------------------------------------- Stuff Things
@@ -322,6 +315,102 @@ stuff_set_stash :: proc(stuff: Stuff($K), kind: K, stash: $T) where !intrinsics.
 	T != typeid {
 	stuff_assert_writes(stuff, kind)
 	world_set_stash(stuff.world, kind, stash)
+}
+
+// >-------------------------------------------------------------- Stuff History
+
+/* See spawn. */
+stuff_spawn_with_history :: proc(stuff: Stuff($K), history: ^History(K)) -> Thing {
+	return world_spawn_with_history(stuff.world, history)
+}
+
+/* See kill. */
+stuff_kill_with_history :: proc(stuff: Stuff($K), thing: Thing, history: ^History(K)) -> bool {
+	assert_kills(stuff, thing)
+	return world_kill_with_history(stuff.world, thing, history)
+}
+
+/* See kill_tree. */
+stuff_kill_tree_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	thing: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	assert_kills_tree(stuff, kind, thing)
+	return world_kill_tree_with_history(stuff.world, kind, thing, history)
+}
+
+/* See set. */
+stuff_set_zero_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_set_zero_with_history(stuff.world, thing, kind, history)
+}
+
+/* See set. */
+stuff_set_value_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	part: $T,
+	history: ^History(K),
+) -> bool where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	stuff_assert_writes(stuff, kind)
+	return world_set_value_with_history(stuff.world, thing, kind, part, history)
+}
+
+/* See remove. */
+stuff_remove_with_history :: proc(
+	stuff: Stuff($K),
+	thing: Thing,
+	kind: K,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_remove_with_history(stuff.world, thing, kind, history)
+}
+
+/* See attach. */
+stuff_attach_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	child, parent: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_attach_with_history(stuff.world, kind, child, parent, history)
+}
+
+/* See detach. */
+stuff_detach_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	child: Thing,
+	history: ^History(K),
+) -> bool {
+	stuff_assert_writes(stuff, kind)
+	return world_detach_with_history(stuff.world, kind, child, history)
+}
+
+/* See set_stash. */
+stuff_set_stash_with_history :: proc(
+	stuff: Stuff($K),
+	kind: K,
+	stash: $T,
+	history: ^History(K),
+) where !intrinsics.type_is_pointer(T),
+	T !=
+	typeid {
+	stuff_assert_writes(stuff, kind)
+	world_set_stash_with_history(stuff.world, kind, stash, history)
 }
 
 // >------------------------------------------------------------------ Internals

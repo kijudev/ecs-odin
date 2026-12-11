@@ -121,7 +121,7 @@ stash_pool_zero_sized_stash :: proc(t: ^testing.T) {
 
 	ecs.stash_pool_register(&pool, .Time, u64)
 
-	// Fits even though the cmds is full.
+	// Fits even though the buffer is full.
 	ecs.stash_pool_register(&pool, .Marker, Tag)
 	testing.expect(t, ecs.stash_pool_get(&pool, .Marker, Tag) != nil)
 }

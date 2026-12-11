@@ -311,6 +311,54 @@ hierarchy_set_next_sibling :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
 }
 
 /*
+Gets the thing's previous sibling. Roots are siblings of each other.
+
+Returns nil if the thing is the first sibling or isn't in the hierarchy.
+
+Asserts:
+- `thing` is a valid hierarchy thing, see hierarchy_set_parent.
+*/
+hierarchy_set_prev_sibling :: proc(set: ^Hierarchy_Set, thing: Thing) -> Thing {
+	hierarchy_set_assert_thing(set, thing)
+
+	node := set.nodes[thing.idx]
+	if node.next_sibling == THING_NIL do return THING_NIL
+	if set.nodes[node.parent.idx].first_child == thing do return THING_NIL
+
+	return node.prev_sibling
+}
+
+/*
+Attaches `child` to `parent` right after the sibling `prev`, or as the first child without one,
+moving it with its subtree. A nil `parent` makes it a root after the root `prev`. A `parent` that
+isn't in the hierarchy joins as a root after the root `parent_prev`, or as the first root. It puts
+things back exactly where they were, which undo needs.
+
+Asserts:
+- `child` and `parent` are valid hierarchy things, see hierarchy_set_parent.
+- `prev` is a child of `parent`, or a root for a nil `parent`, and isn't `child`.
+- `parent_prev` is a root, when `parent` joins.
+*/
+hierarchy_set_attach_after :: proc(set: ^Hierarchy_Set, child, parent, prev, parent_prev: Thing) {
+	hierarchy_set_assert_thing(set, child)
+
+	if hierarchy_node_is_linked(set, child.idx) {
+		hierarchy_node_unlink_and_prune(set, child.idx)
+	} else {
+		set.count += 1
+	}
+
+	if parent != THING_NIL && !hierarchy_node_is_linked(set, parent.idx) {
+		hierarchy_set_assert_thing(set, parent)
+		hierarchy_node_link_after(set, parent, THING_NIL, parent_prev)
+		set.count += 1
+	}
+
+	hierarchy_node_link_after(set, child, parent, prev)
+	set.is_dirty = true
+}
+
+/*
 Makes an iterator over the thing's children.
 
 Asserts:
@@ -688,6 +736,34 @@ hierarchy_node_link :: proc(set: ^Hierarchy_Set, thing, parent: Thing) {
 	node.prev_sibling = last
 	set.nodes[last.idx].next_sibling = thing
 	set.nodes[first.idx].prev_sibling = thing
+}
+
+/* Links the thing under `parent` right after `prev`, or first without one. */
+@(private = "file")
+hierarchy_node_link_after :: proc(set: ^Hierarchy_Set, thing, parent, prev: Thing) {
+	if prev == THING_NIL {
+		// Appended last in a circular list, it only has to become the first.
+		hierarchy_node_link(set, thing, parent)
+		set.nodes[parent.idx].first_child = thing
+		return
+	}
+
+	fmt.assertf(
+		prev != thing &&
+		hierarchy_node_is_linked(set, prev.idx) &&
+		set.nodes[prev.idx].parent == parent,
+		"Hierarchy thing %v isn't a sibling to attach %v after.",
+		prev.idx,
+		thing.idx,
+	)
+
+	next := set.nodes[prev.idx].next_sibling
+	node := &set.nodes[thing.idx]
+	node.parent = parent
+	node.prev_sibling = prev
+	node.next_sibling = next
+	set.nodes[prev.idx].next_sibling = thing
+	set.nodes[next.idx].prev_sibling = thing
 }
 
 @(private = "file")

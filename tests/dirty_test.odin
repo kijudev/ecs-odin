@@ -296,19 +296,21 @@ applied_commands_mark :: proc(t: ^testing.T) {
 	world: World
 	make_dirty_world(&world)
 	defer ecs.world_destroy(&world)
+	cmds := make_cmds()
+	defer ecs.commands_destroy(&cmds)
 
 	a, b, c, d := ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world), ecs.spawn(&world)
 	ecs.set(&world, c, .Position, Position{})
 	ecs.world_clear_dirty(&world, .Position)
 
-	ecs.set(&world.system_cmds, a, .Position, Position{1, 1})
-	ecs.set(&world.system_cmds, b, .Position)
-	ecs.set(&world.system_cmds, c, .Position, Position{2, 2})
-	ecs.set(&world.system_cmds, d, .Position, Position{2, 2})
+	ecs.set(&cmds, a, .Position, Position{1, 1})
+	ecs.set(&cmds, b, .Position)
+	ecs.set(&cmds, c, .Position, Position{2, 2})
+	ecs.set(&cmds, d, .Position, Position{2, 2})
 	ecs.world_kill(&world, d)
 	testing.expect_value(t, len(dirty_things(&world, .Position)), 0)
 
-	apply_system_cmds(&world)
+	apply_cmds(&world, &cmds)
 	testing.expect(t, ecs.is_dirty(&world, a, .Position))
 	testing.expect(t, ecs.is_dirty(&world, b, .Position))
 	testing.expect(t, ecs.is_dirty(&world, c, .Position))

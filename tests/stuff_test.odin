@@ -36,10 +36,7 @@ stuff_spawns_and_kills_in_the_world :: proc(t: ^testing.T) {
 	testing.expect(t, !ecs.is_alive(stuff, a))
 	testing.expect_value(t, ecs.count_free(stuff), 1)
 
-	ecs.kill(stuff.cmds, b)
-	testing.expect(t, ecs.is_alive(stuff, b))
-	apply_system_cmds(&world)
-	testing.expect(t, !ecs.is_alive(stuff, b))
+	testing.expect(t, ecs.kill(stuff, b))
 	testing.expect_value(t, ecs.count_alive(stuff), 0)
 	testing.expect_value(t, ecs.count_free(stuff), 2)
 }
@@ -125,36 +122,6 @@ stuff_now_procs_change_the_world :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(ecs.get_parts(stuff, .Position, Position)), 1)
 	testing.expect_value(t, ecs.get_parts(stuff, .Position, Position)[0], Position{1, 2})
 	testing.expect_value(t, ecs.get_things(stuff, .Position)[0], thing)
-}
-
-@(test)
-stuff_later_procs_record_into_the_world :: proc(t: ^testing.T) {
-	world: World
-	make_world(&world)
-	defer ecs.world_destroy(&world)
-	stuff := ecs.stuff_make_unrestricted(&world)
-
-	a := ecs.spawn(stuff)
-	b := ecs.spawn(stuff)
-	ecs.set(stuff, b, .Tag)
-
-	vel := Velocity{3, 4}
-	ecs.set(stuff.cmds, a, .Position, Position{1, 2})
-	ecs.set(stuff.cmds, a, .Velocity, vel)
-	ecs.set(stuff.cmds, b, .Position, Position{})
-	ecs.set(stuff.cmds, a, .Tag)
-	ecs.set(stuff.cmds, b, .Position, Position{8, 8})
-	ecs.remove(stuff.cmds, b, .Tag)
-
-	testing.expect_value(t, ecs.commands_count(&world.system_cmds), 6)
-	testing.expect(t, !ecs.has_part(stuff, a, .Position))
-
-	apply_system_cmds(&world)
-	expect_part(t, &world, a, .Position, Position{1, 2})
-	expect_part(t, &world, a, .Velocity, vel)
-	expect_part(t, &world, b, .Position, Position{8, 8})
-	testing.expect(t, ecs.has_part(stuff, a, .Tag))
-	testing.expect(t, !ecs.has_part(stuff, b, .Tag))
 }
 
 // >--------------------------------------------------------------------- Access
@@ -288,32 +255,36 @@ access_declared_reads_do_not_assert :: proc(t: ^testing.T) {
 @(private = "file")
 access_later_system :: proc(stuff: Stuff) {
 	a, b := access_things[0], access_things[1]
+	cmds := ecs.write_stash(stuff, .Cmds, Commands)
 
-	ecs.set(stuff.cmds, a, .Position, Position{9, 9})
-	ecs.set(stuff.cmds, a, .Tag)
-	ecs.set(stuff.cmds, a, .Position, Position{8, 8})
-	ecs.remove(stuff.cmds, b, .Tag)
-	ecs.detach(stuff.cmds, .Transform, b)
-	ecs.attach(stuff.cmds, .Transform, a, b)
-	ecs.kill_tree(stuff.cmds, .Transform, b)
-	ecs.kill(stuff.cmds, a)
+	ecs.set(cmds, a, .Position, Position{9, 9})
+	ecs.set(cmds, a, .Tag)
+	ecs.set(cmds, a, .Position, Position{8, 8})
+	ecs.remove(cmds, b, .Tag)
+	ecs.detach(cmds, .Transform, b)
+	ecs.attach(cmds, .Transform, a, b)
+	ecs.kill_tree(cmds, .Transform, b)
+	ecs.kill(cmds, a)
 	append(&system_log, 41)
 }
 
 @(test)
-access_later_procs_need_no_declaration :: proc(t: ^testing.T) {
+recording_needs_only_the_commands_stash :: proc(t: ^testing.T) {
 	world: World
 	make_access_world(&world)
 	defer ecs.world_destroy(&world)
+	register_cmds_stash(&world)
+	defer destroy_cmds_stash(&world)
 
-	ecs.world_schedule(&world, access_later_system, "access_later_system", {}, {})
+	ecs.world_schedule(&world, access_later_system, "access_later_system", {}, {.Cmds})
 	clear(&system_log)
 	ecs.world_run_sync(&world)
 
 	testing.expect_value(t, system_log_count(41), 1)
-	testing.expect_value(t, ecs.commands_count(&world.system_cmds), 8)
+	cmds := ecs.write_stash(&world, .Cmds, Commands)
+	testing.expect_value(t, ecs.commands_count(cmds), 8)
 
-	apply_system_cmds(&world)
+	apply_cmds(&world, cmds)
 	testing.expect_value(t, ecs.world_count_alive(&world), 0)
 }
 

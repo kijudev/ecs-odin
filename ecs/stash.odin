@@ -149,6 +149,17 @@ stash_pool_set_raw :: proc(pool: ^Stash_Pool($K), kind: K, stash: rawptr) {
 	mem.copy(get_raw(pool, kind), stash, type_info_of(pool.types[kind]).size)
 }
 
+/*
+Gets the stash without a type. The pointer is valid until the pool is destroyed.
+
+Asserts:
+- `kind` is registered.
+*/
+stash_pool_get_raw :: proc(pool: ^Stash_Pool($K), kind: K) -> rawptr {
+	stash_pool_assert_registered(pool, kind)
+	return get_raw(pool, kind)
+}
+
 // >------------------------------------------------------------------ Internals
 
 @(private = "file")
