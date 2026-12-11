@@ -387,7 +387,7 @@ world_dirty_kind :: proc(world: ^World($K), kind: K) {
 }
 
 /* See is_dirty. */
-world_is_kind_dirty :: proc(world: ^World($K), kind: K) -> bool {
+world_is_dirty_kind :: proc(world: ^World($K), kind: K) -> bool {
 	if stash_pool_is_registered(&world.stash_pool, kind) {
 		return dirty_pool_get_stash(&world.dirty_pool, kind)^
 	}

@@ -285,9 +285,9 @@ stuff_dirty_kind :: proc(stuff: Stuff($K), kind: K) {
 }
 
 /* See is_dirty. */
-stuff_is_kind_dirty :: proc(stuff: Stuff($K), kind: K) -> bool {
+stuff_is_dirty_kind :: proc(stuff: Stuff($K), kind: K) -> bool {
 	stuff_assert_reads(stuff, kind)
-	return world_is_kind_dirty(stuff.world, kind)
+	return world_is_dirty_kind(stuff.world, kind)
 }
 
 /* See iter_dirty. */

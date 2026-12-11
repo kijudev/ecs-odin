@@ -668,8 +668,8 @@ Asserts:
 is_dirty :: proc {
 	world_is_dirty,
 	stuff_is_dirty,
-	world_is_kind_dirty,
-	stuff_is_kind_dirty,
+	world_is_dirty_kind,
+	stuff_is_dirty_kind,
 }
 
 /*
