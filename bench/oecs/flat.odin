@@ -49,7 +49,7 @@ add_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.add_now(&w, t, .Tag)
+		for t in things do ecs.set_now(&w, t, .Tag)
 	}
 
 	return f64(ecs.count_parts(&w, .Tag))
@@ -61,7 +61,7 @@ add_tag_later :: proc(s: ^Sampler, n: int) -> f64 {
 	defer ecs.world_destroy(&w)
 
 	for timed(s, n) {
-		for t in things do ecs.add_later(&w, t, .Tag)
+		for t in things do ecs.set_later(&w, t, .Tag)
 		ecs.world_apply(&w)
 	}
 
@@ -72,7 +72,7 @@ remove_tag :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for t in things do ecs.add_now(&w, t, .Tag)
+	for t in things do ecs.set_now(&w, t, .Tag)
 
 	for timed(s, n) {
 		for t in things do ecs.remove_now(&w, t, .Tag)
@@ -88,7 +88,7 @@ add_d :: proc(s: ^Sampler, n: int) -> f64 {
 	spawn(&w, n, {.A, .B, .C})
 
 	for timed(s, n) {
-		for t in things do ecs.add_now(&w, t, .D, PART)
+		for t in things do ecs.set_now(&w, t, .D, PART)
 	}
 
 	return sum_x(&w, .D)
@@ -134,7 +134,7 @@ exclude :: proc(s: ^Sampler, n: int) -> f64 {
 	w: World
 	make_full(&w, n)
 	defer ecs.world_destroy(&w)
-	for i := 0; i < n; i += 2 do ecs.add_now(&w, things[i], .Tag)
+	for i := 0; i < n; i += 2 do ecs.set_now(&w, things[i], .Tag)
 
 	for repeated(s, n) do query(&w, {.A, .B}, {.Tag})
 
@@ -275,10 +275,10 @@ churn_frame :: proc(w: ^World, n, frame: int) {
 
 	for j in first ..< first + per {
 		t := ecs.spawn(w)
-		ecs.add_now(w, t, .A, PART)
-		ecs.add_now(w, t, .B, PART)
-		ecs.add_now(w, t, .C, PART)
-		ecs.add_now(w, t, .D, PART)
+		ecs.set_now(w, t, .A, PART)
+		ecs.set_now(w, t, .B, PART)
+		ecs.set_now(w, t, .C, PART)
+		ecs.set_now(w, t, .D, PART)
 		things[perm[j]] = t
 	}
 
@@ -323,7 +323,7 @@ churn_tag :: proc(s: ^Sampler, n: int) -> f64 {
 			if frame > 0 {
 				for j in last ..< last + per do ecs.remove_now(&w, things[perm[j]], .Tag)
 			}
-			for j in first ..< first + per do ecs.add_now(&w, things[perm[j]], .Tag)
+			for j in first ..< first + per do ecs.set_now(&w, things[perm[j]], .Tag)
 
 			query(&w, {.A, .B}, {.Tag})
 		}

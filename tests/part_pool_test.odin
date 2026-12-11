@@ -17,9 +17,9 @@ make_pool :: proc(pool: ^Part_Pool, allocator := context.allocator) {
 
 // Inserts the part the way the world does, through the untyped set.
 @(private = "file")
-set_part :: proc(pool: ^Part_Pool, thing: ecs.Thing, kind: Kind, part: $T) -> ^T {
+set_part :: proc(pool: ^Part_Pool, thing: ecs.Thing, kind: Kind, part: $T) {
 	part := part
-	return cast(^T)ecs.part_pool_set_raw(pool, thing, kind, &part)
+	ecs.part_pool_insert(pool, thing, kind, &part)
 }
 
 // >------------------------------------------------------------------ Lifecycle
@@ -73,21 +73,20 @@ part_pool_reset_removes_parts_keeps_registrations :: proc(t: ^testing.T) {
 // >------------------------------------------------------------------------ Set
 
 @(test)
-part_pool_set_raw_and_get :: proc(t: ^testing.T) {
+part_pool_insert_and_get :: proc(t: ^testing.T) {
 	pool: Part_Pool
 	make_pool(&pool)
 	defer ecs.part_pool_destroy(&pool)
 
 	a := ecs.thing_make(1)
 	b := ecs.thing_make(2)
-	result := set_part(&pool, a, .Position, Position{1, 2})
+	set_part(&pool, a, .Position, Position{1, 2})
 
 	testing.expect(t, ecs.part_pool_has(&pool, a, .Position))
-	testing.expect(t, ecs.part_pool_get(&pool, a, .Position, Position) == result)
-	testing.expect_value(t, result^, Position{1, 2})
+	testing.expect_value(t, ecs.part_pool_get(&pool, a, .Position, Position)^, Position{1, 2})
 
-	zeroed := cast(^Position)ecs.part_pool_set_raw(&pool, b, .Position, nil)
-	testing.expect_value(t, zeroed^, Position{})
+	ecs.part_pool_insert(&pool, b, .Position, nil)
+	testing.expect_value(t, ecs.part_pool_get(&pool, b, .Position, Position)^, Position{})
 }
 
 @(test)

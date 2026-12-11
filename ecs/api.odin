@@ -308,39 +308,21 @@ count_parts :: proc {
 }
 
 /*
-Adds the part to the thing as a copy of `part`, or zeroed without one, overwriting the one it
-has. Overwriting runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
+Sets the thing's part to a copy of `part`, or zeroed without one, adding it or overwriting the one
+it has. Overwriting runs `destroy` on the old part. Marks the thing dirty if `kind` is tracked.
 
-Returns the part in the world, or nil if the thing is dead; false instead of nil without `part`.
-The pointer is valid until any part of this kind is added, removed or sorted.
+Returns false if the thing is dead.
 
 Asserts:
 - `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 - the system declared `kind` in its writes (stuff variants).
 */
-add_now :: proc {
-	world_add_now,
-	world_add_value_now,
-	stuff_add_now,
-	stuff_add_value_now,
-}
-
-/*
-Overwrites the thing's part with a copy of `part`. Unlike `add_now`, it never adds the part, so
-the thing's part kinds never change. Runs `destroy` on the old part and marks the thing dirty if
-`kind` is tracked.
-
-Returns false if the thing is dead or doesn't have the part.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-- the system declared `kind` in its writes (stuff variant).
-*/
 set_now :: proc {
-	world_set_now,
-	stuff_set_now,
+	world_set_zero_now,
+	world_set_value_now,
+	stuff_set_zero_now,
+	stuff_set_value_now,
 }
 
 /*
@@ -422,31 +404,18 @@ is_sorted :: proc {
 }
 
 /*
-Records an `add_now` to run on the next apply. The part is copied when recorded. A thing that is
+Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is
 dead by then is skipped, and THING_NIL is not recorded at all.
 
 Asserts:
 - `kind` is a registered part.
 - `T` is the type `kind` was registered with.
 */
-add_later :: proc {
-	world_add_later,
-	world_add_value_later,
-	stuff_add_later,
-	stuff_add_value_later,
-}
-
-/*
-Records a `set_now` to run on the next apply. The part is copied when recorded. A thing that is
-dead by then, or doesn't have the part, is skipped, and THING_NIL is not recorded at all.
-
-Asserts:
-- `kind` is a registered part.
-- `T` is the type `kind` was registered with.
-*/
 set_later :: proc {
-	world_set_later,
-	stuff_set_later,
+	world_set_zero_later,
+	world_set_value_later,
+	stuff_set_zero_later,
+	stuff_set_value_later,
 }
 
 /*

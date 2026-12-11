@@ -14,19 +14,8 @@ Cmd_Kill :: struct {
 }
 
 /*
-Adds `thing`'s part of `kind`, or overwrites the one it has, with the `size` bytes at `offset` in
-the buffer's `parts`. A `size` of 0 zeroes it.
-*/
-Cmd_Add :: struct($K: typeid) where intrinsics.type_is_enum(K) {
-	thing:  Thing,
-	kind:   K,
-	offset: Cmd_Offset,
-	size:   Cmd_Size,
-}
-
-/*
-Overwrites `thing`'s part of `kind` with the `size` bytes at `offset` in the buffer's `parts`,
-if it has one.
+Sets `thing`'s part of `kind`, adding it or overwriting the one it has, to the `size` bytes at
+`offset` in the buffer's `parts`. A `size` of 0 zeroes it.
 */
 Cmd_Set :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	thing:  Thing,
@@ -63,7 +52,6 @@ Cmd_Kill_Tree :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 /* A recorded change to the world. */
 Cmd :: union($K: typeid) where intrinsics.type_is_enum(K) {
 	Cmd_Kill,
-	Cmd_Add(K),
 	Cmd_Set(K),
 	Cmd_Remove(K),
 	Cmd_Attach(K),
@@ -140,32 +128,8 @@ cmd_buffer_record_kill :: proc(buffer: ^Cmd_Buffer($K), thing: Thing) {
 }
 
 /*
-Records adding the thing's part of `kind` as a copy of the `size` bytes at `part`, or overwriting
-the one it has. Without a part, it is added zeroed.
-
-Asserts:
-- `thing` is not THING_NIL.
-- `size` is between 0 and CMD_BUFFER_MAX_PART_SIZE.
-- `part` is not nil, unless `size` is 0.
-
-Panics:
-- the parts would grow past CMD_BUFFER_MAX_PARTS_CAPACITY.
-*/
-cmd_buffer_record_add :: proc(
-	buffer: ^Cmd_Buffer($K),
-	thing: Thing,
-	kind: K,
-	part: rawptr = nil,
-	size: int = 0,
-) {
-	assert(thing != THING_NIL, "Cannot record a command for THING_NIL.")
-	offset := record_part(buffer, part, size)
-	record(buffer, Cmd_Add(K){thing = thing, kind = kind, offset = offset, size = Cmd_Size(size)})
-}
-
-/*
-Records overwriting the thing's part of `kind` with a copy of the `size` bytes at `part`, if it
-has one.
+Records setting the thing's part of `kind` to a copy of the `size` bytes at `part`, adding it or
+overwriting the one it has. Without a part, it is zeroed.
 
 Asserts:
 - `thing` is not THING_NIL.
@@ -179,8 +143,8 @@ cmd_buffer_record_set :: proc(
 	buffer: ^Cmd_Buffer($K),
 	thing: Thing,
 	kind: K,
-	part: rawptr,
-	size: int,
+	part: rawptr = nil,
+	size: int = 0,
 ) {
 	assert(thing != THING_NIL, "Cannot record a command for THING_NIL.")
 	offset := record_part(buffer, part, size)
@@ -232,8 +196,7 @@ cmd_buffer_record_kill_tree :: proc(buffer: ^Cmd_Buffer($K), kind: K, thing: Thi
 }
 
 /*
-Gets the `size` bytes of parts at `offset`, as recorded by `cmd_buffer_record_add` or
-`cmd_buffer_record_set`.
+Gets the `size` bytes of parts at `offset`, as recorded by `cmd_buffer_record_set`.
 
 The slice is valid until the next record or reset.
 
@@ -251,22 +214,6 @@ cmd_buffer_get_bytes :: proc(
 	)
 
 	return buffer.parts[offset:][:size]
-}
-
-/*
-Gets a copy of the part of type `T` at `offset`. Parts are packed without alignment, so it is
-loaded unaligned.
-
-Asserts:
-- the part is inside the recorded parts.
-*/
-cmd_buffer_get_part :: proc(buffer: ^Cmd_Buffer($K), offset: Cmd_Offset, $T: typeid) -> T {
-	when size_of(T) == 0 {
-		return {}
-	} else {
-		bytes := cmd_buffer_get_bytes(buffer, offset, Cmd_Size(size_of(T)))
-		return intrinsics.unaligned_load((^T)(raw_data(bytes)))
-	}
 }
 
 // >------------------------------------------------------------------ Internals

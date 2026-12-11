@@ -279,28 +279,13 @@ world_count_parts :: proc(world: ^World($K), kind: K) -> int {
 	return part_pool_count_parts(&world.part_pool, kind)
 }
 
-/* See add_now. */
-world_add_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
-	return add_raw(world, thing, kind, nil) != nil
-}
-
-/* See add_now. */
-world_add_value_now :: proc(
-	world: ^World($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) -> ^T where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	part_pool_assert_type(&world.part_pool, kind, T)
-	part := part
-
-	return cast(^T)add_raw(world, thing, kind, &part)
+/* See set_now. */
+world_set_zero_now :: proc(world: ^World($K), thing: Thing, kind: K) -> bool {
+	return set_raw(world, thing, kind, nil)
 }
 
 /* See set_now. */
-world_set_now :: proc(
+world_set_value_now :: proc(
 	world: ^World($K),
 	thing: Thing,
 	kind: K,
@@ -370,8 +355,8 @@ Starts tracking whether `kind` was written since the last `world_clear_dirty`.
 
 For a part, it tracks which things had it written. Costs `capacity / 8` bytes up front plus a list
 that grows to the most things marked between clears. Writes the world does itself mark a thing:
-`add_now`, `set_now` and the applied `add_later`/`set_later`. Writes through a pointer from
-`write_part` or `write_parts` mark nothing, call `dirty` for those.
+`set_now` and the applied `set_later`. Writes through a pointer from `write_part` or `write_parts`
+mark nothing, call `dirty` for those.
 
 For a stash, it is one flag, set by `dirty`. Costs nothing.
 
@@ -673,32 +658,16 @@ world_detach_later :: proc(world: ^World($K), kind: K, child: Thing) {
 	cmd_buffer_record_detach(&world.cmd_buffer, kind, child)
 }
 
-/* See add_later. */
-world_add_later :: proc(world: ^World($K), thing: Thing, kind: K) {
+/* See set_later. */
+world_set_zero_later :: proc(world: ^World($K), thing: Thing, kind: K) {
 	part_pool_assert_registered(&world.part_pool, kind)
 	if thing == THING_NIL do return
 
-	cmd_buffer_record_add(&world.cmd_buffer, thing, kind)
-}
-
-/* See add_later. */
-world_add_value_later :: proc(
-	world: ^World($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	part_pool_assert_type(&world.part_pool, kind, T)
-	if thing == THING_NIL do return
-
-	part := part
-	cmd_buffer_record_add(&world.cmd_buffer, thing, kind, &part, size_of(T))
+	cmd_buffer_record_set(&world.cmd_buffer, thing, kind)
 }
 
 /* See set_later. */
-world_set_later :: proc(
+world_set_value_later :: proc(
 	world: ^World($K),
 	thing: Thing,
 	kind: K,
@@ -830,25 +799,14 @@ world_run_sync :: proc(world: ^World($K)) {
 
 // >------------------------------------------------------------------ Internals
 
-/* Adds the part or overwrites the one the thing has, `nil` zeroes it. */
-@(private = "file")
-add_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> rawptr {
-	part_pool_assert_registered(&world.part_pool, kind)
-	if !thing_pool_is_alive(&world.thing_pool, thing) do return nil
-
-	result := part_pool_set_raw(&world.part_pool, thing, kind, part)
-	archetype_pool_insert(&world.archetype_pool, thing, kind)
-	mark_written(world, thing, kind)
-
-	return result
-}
-
-/* Overwrites the part the thing has. False if it is dead or doesn't have it. */
+/* Adds the part or overwrites the one the thing has, `nil` zeroes it. False if the thing is dead. */
 @(private = "file")
 set_raw :: proc(world: ^World($K), thing: Thing, kind: K, part: rawptr) -> bool {
-	if !part_pool_has(&world.part_pool, thing, kind) do return false
+	part_pool_assert_registered(&world.part_pool, kind)
+	if !thing_pool_is_alive(&world.thing_pool, thing) do return false
 
-	part_pool_set_raw(&world.part_pool, thing, kind, part)
+	part_pool_insert(&world.part_pool, thing, kind, part)
+	archetype_pool_insert(&world.archetype_pool, thing, kind)
 	mark_written(world, thing, kind)
 
 	return true
@@ -861,21 +819,14 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 		case Cmd_Kill:
 			world_kill_now(world, c.thing)
 
-		case Cmd_Add(K):
-			if c.size == 0 {
-				add_raw(world, c.thing, c.kind, nil)
-				continue
+		case Cmd_Set(K):
+			part: rawptr
+			if c.size > 0 {
+				assert_cmd_size(world, c.kind, c.size)
+				part = raw_data(cmd_buffer_get_bytes(buffer, c.offset, c.size))
 			}
 
-			assert_cmd_size(world, c.kind, c.size)
-			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
-			add_raw(world, c.thing, c.kind, raw_data(bytes))
-
-		case Cmd_Set(K):
-			assert_cmd_size(world, c.kind, c.size)
-
-			bytes := cmd_buffer_get_bytes(buffer, c.offset, c.size)
-			set_raw(world, c.thing, c.kind, raw_data(bytes))
+			set_raw(world, c.thing, c.kind, part)
 
 		case Cmd_Remove(K):
 			world_remove_now(world, c.thing, c.kind)

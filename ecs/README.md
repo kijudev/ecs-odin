@@ -74,11 +74,11 @@ size and alignment (from `^runtime.Type_Info`) and an optional `destroy` callbac
 
 Lookups take a full `Thing` and compare it with the dense owner, so a stale thing never sees the part
 of a reused idx. Inserting for a thing that already has the part overwrites it (`destroy` runs
-on the old value). Inserting with a nil part zero-initialises it. Zero-sized parts (tags) store no data;
-`part_set_get` returns a shared non-nil pointer for them.
+on the old value). Inserting with a nil part zero-initialises it. The inserted part must not point
+into the set. Zero-sized parts (tags) store no data; `part_set_get` returns a shared non-nil pointer
+for them.
 
-The `_unchecked` variants skip validation: `get_part`/`remove` assume the part exists, `insert` assumes it
-does not.
+The `_unchecked` variants skip validation: `get_part`/`remove` assume the part exists.
 
 ## Part Pool
 
@@ -91,7 +91,7 @@ Every call asserts that the kind is registered, and the typed ones that the type
 `Part_Set`. The asserts are also available on their own as `part_pool_assert_registered` and
 `part_pool_assert_type`, and vanish entirely with `-disable-assert`.
 
-Parts are set with the untyped `part_pool_set_raw` (`nil` zeroes the part); the typed `add_now`
+Parts are set with the untyped `part_pool_insert` (`nil` zeroes the part); the typed `set_now`
 lives on the world, which checks the type first. There are no proc groups. To remove every part of
 a thing, the world walks its archetype and calls `part_pool_remove_unchecked` on each kind.
 
@@ -200,8 +200,7 @@ list by index.
 `Dirty_Pool($K)` keeps one set per kind registered with `world_register_dirty`, a part or a stash.
 Who marks depends on who writes:
 
-- **The world**, when it writes the value itself: `add_now`, `set_now` and the applied
-  `add_later`/`set_later`.
+- **The world**, when it writes the value itself: `set_now` and the applied `set_later`.
 - **You**, when you write through a pointer from `write_part`, `write_parts` or `write_stash`:
   call `dirty(w, thing, kind)`, `dirty(&query, kind)` for the current thing, or `dirty(w, kind)`
   for the whole kind. Only what you mark counts, so a system can skip writes that changed nothing.
@@ -266,18 +265,16 @@ variants, nothing about them is deferred.
 
 Part mutations use one verb per effect:
 
-- `add` adds the part or overwrites the one the thing has: `add_now(w, t, .Pos, value)`, or
-  `add_now(w, t, .Tag)` for a zeroed one. It is the only way a part kind joins a thing.
-- `set` only overwrites: it reports `false` (or is skipped on apply) for a thing without the part,
-  so the thing's part kinds never change.
+- `set` adds the part or overwrites the one the thing has, running `destroy` on the old one:
+  `set_now(w, t, .Pos, value)`, or `set_now(w, t, .Tag)` for a zeroed one. It is the only way a
+  part kind joins a thing, so it can be structural; check `has_part` first when that matters.
 - `remove` takes the part away.
 
 They come in two flavours:
 
-- `_now` (`add_now`, `set_now`, `remove_now`, `kill_now`, `kill_tree_now`, `attach_now`,
-  `detach_now`) apply immediately and report failure for dead things by returning `nil`/`false`.
-- `_later` (`add_later`, `set_later`, `remove_later`, `kill_later`,
-  `kill_tree_later`, `attach_later`, `detach_later`) record into the world's own `Cmd_Buffer`. Kind and type are
+- `_now` (`set_now`, `remove_now`, `kill_now`, `kill_tree_now`, `attach_now`, `detach_now`)
+  apply immediately and report failure for dead things by returning `false`.
+- `_later` (`set_later`, `remove_later`, `kill_later`, `kill_tree_later`, `attach_later`, `detach_later`) record into the world's own `Cmd_Buffer`. Kind and type are
   asserted when recording; liveness is checked when applying, so commands for things that are
   dead by then are skipped. So is an `attach_later` that would close a cycle by then, since two
   systems can each record a valid attach that only conflicts once both apply. `THING_NIL` is

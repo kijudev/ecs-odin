@@ -97,7 +97,8 @@ part_set_insert_nil_zero_initialises :: proc(t: ^testing.T) {
 	value := Position{1, 2}
 	ecs.part_set_insert(&set, a, &value)
 	ecs.part_set_remove(&set, a) // leaves old bytes in the freed slot
-	part := (^Position)(ecs.part_set_insert(&set, b))
+	ecs.part_set_insert(&set, b)
+	part := (^Position)(ecs.part_set_get(&set, b))
 
 	testing.expect_value(t, part^, Position{})
 }
@@ -124,26 +125,6 @@ part_set_insert_existing_overwrites :: proc(t: ^testing.T) {
 }
 
 @(test)
-part_set_insert_own_part_keeps_it :: proc(t: ^testing.T) {
-	things: ecs.Thing_Pool
-	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&things)
-	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position), count_destroyed)
-	defer ecs.part_set_destroy(&set)
-	destroyed_count = 0
-
-	thing := ecs.thing_pool_spawn(&things)
-	value := Position{1, 2}
-	part := ecs.part_set_insert(&set, thing, &value)
-
-	// Inserting a part over itself must not destroy it.
-	testing.expect(t, ecs.part_set_insert(&set, thing, part) == part)
-	testing.expect_value(t, destroyed_count, 0)
-	testing.expect_value(t, (^Position)(part)^, value)
-}
-
-@(test)
 part_set_insert_grows_capacity :: proc(t: ^testing.T) {
 	things: ecs.Thing_Pool
 	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
@@ -166,27 +147,6 @@ part_set_insert_grows_capacity :: proc(t: ^testing.T) {
 		part := (^Position)(ecs.part_set_get(&set, thing))
 		testing.expect_value(t, part^, Position{f32(i), f32(-i)})
 	}
-}
-
-@(test)
-part_set_insert_from_own_part_survives_growth :: proc(t: ^testing.T) {
-	things: ecs.Thing_Pool
-	ecs.thing_pool_init(&things, ecs.THING_POOL_MIN_CAPACITY)
-	defer ecs.thing_pool_destroy(&things)
-	set: ecs.Part_Set
-	ecs.part_set_init(&set, type_info_of(Position))
-	defer ecs.part_set_destroy(&set)
-
-	a := ecs.thing_pool_spawn(&things)
-	b := ecs.thing_pool_spawn(&things)
-	value := Position{1, 2}
-	ecs.part_set_insert(&set, a, &value)
-
-	// Capacity is 1 here, so this insert reallocates the data `get` points into.
-	testing.expect_value(t, set.parts_capacity, 1)
-	ecs.part_set_insert(&set, b, ecs.part_set_get(&set, a))
-
-	testing.expect_value(t, (^Position)(ecs.part_set_get(&set, b))^, value)
 }
 
 @(test)
@@ -219,7 +179,9 @@ part_set_parts_are_aligned :: proc(t: ^testing.T) {
 	defer ecs.part_set_destroy(&set)
 
 	for _ in 0 ..< 8 {
-		part := ecs.part_set_insert(&set, ecs.thing_pool_spawn(&things))
+		thing := ecs.thing_pool_spawn(&things)
+		ecs.part_set_insert(&set, thing)
+		part := ecs.part_set_get(&set, thing)
 		testing.expect_value(t, uintptr(part) % align_of(Aligned), 0)
 	}
 }

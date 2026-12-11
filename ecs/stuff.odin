@@ -143,27 +143,14 @@ stuff_count_parts :: proc(stuff: Stuff($K), kind: K) -> int {
 	return world_count_parts(stuff.world, kind)
 }
 
-/* See add_now. */
-stuff_add_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
+/* See set_now. */
+stuff_set_zero_now :: proc(stuff: Stuff($K), thing: Thing, kind: K) -> bool {
 	stuff_assert_writes(stuff, kind)
-	return world_add_now(stuff.world, thing, kind)
-}
-
-/* See add_now. */
-stuff_add_value_now :: proc(
-	stuff: Stuff($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) -> ^T where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	stuff_assert_writes(stuff, kind)
-	return world_add_value_now(stuff.world, thing, kind, part)
+	return world_set_zero_now(stuff.world, thing, kind)
 }
 
 /* See set_now. */
-stuff_set_now :: proc(
+stuff_set_value_now :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
 	kind: K,
@@ -172,7 +159,7 @@ stuff_set_now :: proc(
 	T !=
 	typeid {
 	stuff_assert_writes(stuff, kind)
-	return world_set_now(stuff.world, thing, kind, part)
+	return world_set_value_now(stuff.world, thing, kind, part)
 }
 
 /* See remove_now. */
@@ -211,25 +198,13 @@ stuff_sort_parts_by :: proc(stuff: Stuff($K), kind: K, $T: typeid, less: proc(a,
 	world_sort_parts_by(stuff.world, kind, T, less)
 }
 
-/* See add_later. */
-stuff_add_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
-	world_add_later(stuff.world, thing, kind)
-}
-
-/* See add_later. */
-stuff_add_value_later :: proc(
-	stuff: Stuff($K),
-	thing: Thing,
-	kind: K,
-	part: $T,
-) where !intrinsics.type_is_pointer(T),
-	T !=
-	typeid {
-	world_add_value_later(stuff.world, thing, kind, part)
+/* See set_later. */
+stuff_set_zero_later :: proc(stuff: Stuff($K), thing: Thing, kind: K) {
+	world_set_zero_later(stuff.world, thing, kind)
 }
 
 /* See set_later. */
-stuff_set_later :: proc(
+stuff_set_value_later :: proc(
 	stuff: Stuff($K),
 	thing: Thing,
 	kind: K,
@@ -237,7 +212,7 @@ stuff_set_later :: proc(
 ) where !intrinsics.type_is_pointer(T),
 	T !=
 	typeid {
-	world_set_later(stuff.world, thing, kind, part)
+	world_set_value_later(stuff.world, thing, kind, part)
 }
 
 /* See remove_later. */
