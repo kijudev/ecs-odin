@@ -647,7 +647,7 @@ world_attach_later :: proc(world: ^World($K), kind: K, child, parent: Thing) {
 		"Hierarchy thing %v can't be attached to itself.",
 		child.idx,
 	)
-	cmd_buffer_record_attach(&world.cmd_buffer, kind, child, parent)
+	cmd_buffer_record_link(&world.cmd_buffer, kind, child, parent)
 }
 
 /* See detach_later. */
@@ -655,7 +655,7 @@ world_detach_later :: proc(world: ^World($K), kind: K, child: Thing) {
 	hierarchy_pool_assert_registered(&world.hierarchy_pool, kind)
 	if child == THING_NIL do return
 
-	cmd_buffer_record_detach(&world.cmd_buffer, kind, child)
+	cmd_buffer_record_link(&world.cmd_buffer, kind, child, THING_NIL)
 }
 
 /* See set_later. */
@@ -831,16 +831,18 @@ apply_cmds :: proc(world: ^World($K), buffer: ^Cmd_Buffer(K)) {
 		case Cmd_Remove(K):
 			world_remove_now(world, c.thing, c.kind)
 
-		case Cmd_Attach(K):
+		case Cmd_Link(K):
+			if c.parent == THING_NIL {
+				world_detach_now(world, c.kind, c.child)
+				continue
+			}
+
 			set := hierarchy_pool_get_set(&world.hierarchy_pool, c.kind)
 			if !thing_pool_is_alive(&world.thing_pool, c.child) do continue
 			if !thing_pool_is_alive(&world.thing_pool, c.parent) do continue
 			if !hierarchy_set_can_attach(set, c.child, c.parent) do continue
 
 			hierarchy_set_attach(set, c.child, c.parent)
-
-		case Cmd_Detach(K):
-			world_detach_now(world, c.kind, c.child)
 
 		case Cmd_Kill_Tree(K):
 			world_kill_tree_now(world, c.kind, c.thing)

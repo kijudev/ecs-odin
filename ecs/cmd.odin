@@ -30,17 +30,14 @@ Cmd_Remove :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	kind:  K,
 }
 
-/* Attaches `child` as the last child of `parent` in the hierarchy of `kind`. */
-Cmd_Attach :: struct($K: typeid) where intrinsics.type_is_enum(K) {
+/*
+Attaches `child` as the last child of `parent` in the hierarchy of `kind`, or detaches it from
+its parent when `parent` is THING_NIL.
+*/
+Cmd_Link :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	kind:   K,
 	child:  Thing,
 	parent: Thing,
-}
-
-/* Detaches `child` from its parent in the hierarchy of `kind`. */
-Cmd_Detach :: struct($K: typeid) where intrinsics.type_is_enum(K) {
-	kind:  K,
-	child: Thing,
 }
 
 /* Kills `thing` and all its descendants in the hierarchy of `kind`. */
@@ -54,8 +51,7 @@ Cmd :: union($K: typeid) where intrinsics.type_is_enum(K) {
 	Cmd_Kill,
 	Cmd_Set(K),
 	Cmd_Remove(K),
-	Cmd_Attach(K),
-	Cmd_Detach(K),
+	Cmd_Link(K),
 	Cmd_Kill_Tree(K),
 }
 
@@ -163,25 +159,15 @@ cmd_buffer_record_remove :: proc(buffer: ^Cmd_Buffer($K), thing: Thing, kind: K)
 }
 
 /*
-Records attaching `child` to `parent` in the hierarchy of `kind`.
-
-Asserts:
-- `child` and `parent` are not THING_NIL.
-*/
-cmd_buffer_record_attach :: proc(buffer: ^Cmd_Buffer($K), kind: K, child, parent: Thing) {
-	assert(child != THING_NIL && parent != THING_NIL, "Cannot record a command for THING_NIL.")
-	record(buffer, Cmd_Attach(K){kind = kind, child = child, parent = parent})
-}
-
-/*
-Records detaching `child` from its parent in the hierarchy of `kind`.
+Records attaching `child` to `parent` in the hierarchy of `kind`, or detaching it from its parent
+when `parent` is THING_NIL.
 
 Asserts:
 - `child` is not THING_NIL.
 */
-cmd_buffer_record_detach :: proc(buffer: ^Cmd_Buffer($K), kind: K, child: Thing) {
+cmd_buffer_record_link :: proc(buffer: ^Cmd_Buffer($K), kind: K, child: Thing, parent: Thing) {
 	assert(child != THING_NIL, "Cannot record a command for THING_NIL.")
-	record(buffer, Cmd_Detach(K){kind = kind, child = child})
+	record(buffer, Cmd_Link(K){kind = kind, child = child, parent = parent})
 }
 
 /*

@@ -214,14 +214,15 @@ Limits to keep in mind:
 
 # Commands
 
-`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Add`,
-`Cmd_Set`, `Cmd_Remove`, `Cmd_Attach`, `Cmd_Detach`, `Cmd_Kill_Tree`) in record order. It only
-stores commands; applying them is up to the caller.
+`Cmd_Buffer($K)` records deferred mutations as a `Cmd($K)` union (`Cmd_Kill`, `Cmd_Set`,
+`Cmd_Remove`, `Cmd_Link`, `Cmd_Kill_Tree`) in record order. It only stores commands; applying them
+is up to the caller. `Cmd_Link` covers both `attach_later` and `detach_later`: a nil `parent`
+detaches.
 
-Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Add`
-and `Cmd_Set` keep the `offset` and `size` of their bytes; an add with size 0 zeroes the part. `cmd_buffer_get_bytes` returns them as a slice, valid until
-the next record, and `cmd_buffer_get_part` copies them out as a `T`. No `^T` is handed out because a
-packed offset may be misaligned for `T`. Offsets and sizes are `u32`, so the buffer is capped at
+Part values are copied into a single `parts` byte buffer, packed without padding. `Cmd_Set` keeps
+the `offset` and `size` of its bytes; a size of 0 zeroes the part. `cmd_buffer_get_bytes` returns
+them as a slice, valid until the next record. No `^T` is handed out because a packed offset may
+be misaligned for `T`. Offsets and sizes are `u32`, so the buffer is capped at
 `CMD_BUFFER_MAX_PARTS_CAPACITY` bytes.
 
 # World

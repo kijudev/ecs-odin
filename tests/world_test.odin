@@ -1544,7 +1544,7 @@ apply_unregistered_hierarchy_kind_asserts :: proc(t: ^testing.T) {
 	thing := ecs.world_spawn(&world)
 	buffer: Cmd_Buffer
 	ecs.cmd_buffer_init(&buffer, allocator = allocator)
-	ecs.cmd_buffer_record_detach(&buffer, .Inside, thing)
+	ecs.cmd_buffer_record_link(&buffer, .Inside, thing, ecs.THING_NIL)
 
 	testing.expect_assert_message(t, "Hierarchy kind Inside is not registered.")
 	ecs.world_apply_buffer(&world, &buffer)

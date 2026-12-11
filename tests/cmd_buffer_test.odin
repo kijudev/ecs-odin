@@ -58,16 +58,16 @@ cmd_buffer_records_every_cmd_in_order :: proc(t: ^testing.T) {
 	ecs.cmd_buffer_record_kill(&buffer, a)
 	ecs.cmd_buffer_record_set(&buffer, a, .Velocity)
 	ecs.cmd_buffer_record_remove(&buffer, b, .Position)
-	ecs.cmd_buffer_record_attach(&buffer, .Transform, a, b)
-	ecs.cmd_buffer_record_detach(&buffer, .Inside, a)
+	ecs.cmd_buffer_record_link(&buffer, .Transform, a, b)
+	ecs.cmd_buffer_record_link(&buffer, .Inside, a, ecs.THING_NIL)
 	ecs.cmd_buffer_record_kill_tree(&buffer, .Transform, b)
 
 	want := [?]ecs.Cmd(Kind) {
 		ecs.Cmd_Kill{thing = a},
 		ecs.Cmd_Set(Kind){thing = a, kind = .Velocity},
 		ecs.Cmd_Remove(Kind){thing = b, kind = .Position},
-		ecs.Cmd_Attach(Kind){kind = .Transform, child = a, parent = b},
-		ecs.Cmd_Detach(Kind){kind = .Inside, child = a},
+		ecs.Cmd_Link(Kind){kind = .Transform, child = a, parent = b},
+		ecs.Cmd_Link(Kind){kind = .Inside, child = a},
 		ecs.Cmd_Kill_Tree(Kind){kind = .Transform, thing = b},
 	}
 	if !testing.expect_value(t, len(buffer.cmds), len(want)) do return
@@ -171,7 +171,7 @@ cmd_buffer_record_nil_thing_asserts :: proc(t: ^testing.T) {
 	ecs.cmd_buffer_init(&buffer, allocator = assert_allocator())
 
 	testing.expect_assert_message(t, "Cannot record a command for THING_NIL.")
-	ecs.cmd_buffer_record_attach(&buffer, .Transform, ecs.thing_make(1), ecs.THING_NIL)
+	ecs.cmd_buffer_record_link(&buffer, .Transform, ecs.THING_NIL, ecs.thing_make(1))
 	testing.fail_now(t, "The call did not assert.")
 }
 
