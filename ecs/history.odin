@@ -23,10 +23,11 @@ History :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	max_steps: int,
 }
 
-/* Where a step ends, in `logs` and `bytes`. */
+/* Where a step ends, in `logs` and `bytes`, and the label it was committed with. */
 History_Step :: struct {
 	logs:  int,
 	bytes: int,
+	label: string,
 }
 
 /* One logged change. */
@@ -134,10 +135,10 @@ history_reset :: proc(history: ^History($K), world: ^World(K)) {
 }
 
 /* See commit. */
-history_commit :: proc(history: ^History($K), world: ^World(K)) {
+history_commit :: proc(history: ^History($K), world: ^World(K), label: string) {
 	if len(history.logs) == step_end(history, len(history.steps)).logs do return
 
-	step := History_Step{len(history.logs), len(history.bytes)}
+	step := History_Step{len(history.logs), len(history.bytes), label}
 	if _, err := append(&history.steps, step); err != nil do panic("Failed to allocate memory for history.")
 	history.cursor = len(history.steps)
 
@@ -170,6 +171,37 @@ history_redo :: proc(history: ^History($K), world: ^World(K)) -> bool {
 
 	history.cursor += 1
 	return true
+}
+
+/* See jump. */
+history_jump :: proc(history: ^History($K), world: ^World(K), count: int) {
+	fmt.assertf(
+		count >= 0 && count <= len(history.steps),
+		"History jump count %v is out of range [0, %v].",
+		count,
+		len(history.steps),
+	)
+
+	for history.cursor > count do history_undo(history, world)
+	for history.cursor < count do history_redo(history, world)
+}
+
+/*
+Returns the label of step `index`, oldest first. The first `history_count_undo` steps are applied,
+the rest were undone. Indices shift down when `max_steps` drops the oldest step.
+
+Asserts:
+- `index` is in `[0, history_count_undo + history_count_redo)`.
+*/
+history_label :: proc(history: ^History($K), index: int) -> string {
+	fmt.assertf(
+		index >= 0 && index < len(history.steps),
+		"History step index %v is out of range [0, %v).",
+		index,
+		len(history.steps),
+	)
+
+	return history.steps[index].label
 }
 
 /* Counts the steps `undo` can go back. */

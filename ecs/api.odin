@@ -757,7 +757,10 @@ apply :: proc {
 
 /*
 Closes the changes logged since the last commit into one step, the unit `undo` and `redo` work
-in. Does nothing if nothing was logged. Drops the oldest step past the history's `max_steps`.
+in, under `label`. Does nothing if nothing was logged. Drops the oldest step past the history's
+`max_steps`.
+
+`label` is kept, not copied: pass a string literal or one that outlives the history.
 */
 commit :: proc {
 	history_commit,
@@ -786,4 +789,16 @@ Asserts:
 */
 redo :: proc {
 	history_redo,
+}
+
+/*
+Undoes or redoes until `count` steps are applied, e.g. to the step clicked in a history pane.
+0 goes back to before the first step.
+
+Asserts:
+- every change is committed.
+- `count` is in `[0, history_count_undo + history_count_redo]`.
+*/
+jump :: proc {
+	history_jump,
 }

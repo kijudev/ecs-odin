@@ -186,7 +186,7 @@ ecs.history_init(&history, max_steps = 100)
 
 ecs.set_part(&world, thing, .Position, Position{3, 4}, &history)  // logged
 ecs.kill(&world, other, &history)
-ecs.commit(&history, &world)                                       // one undo step
+ecs.commit(&history, &world, "Move and kill")                     // one undo step
 ecs.undo(&history, &world)
 ecs.redo(&history, &world)
 ```
@@ -197,6 +197,8 @@ ecs.redo(&history, &world)
 - **Steps**: `commit` closes everything logged since the last commit into one step. `undo` and
   `redo` move one step and assert that everything is committed. A new logged change drops the
   undone steps. `max_steps` drops the oldest on commit (0 = unlimited).
+- **History pane**: `history_label(&history, i)` names step `i`, oldest first; the first
+  `history_count_undo` are applied. `jump(&history, &world, n)` undoes or redoes until `n` are.
 - **Logs**: `Log_Spawn`, `Log_Kill`, `Log_Part` and `Log_Stash` (old and new value; an absent part
   value means no part) and `Log_Link` (where a thing was in a hierarchy). A kill is logged piece by
   piece: its links, its parts, then the kill.
