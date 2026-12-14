@@ -760,6 +760,10 @@ Closes the changes logged since the last commit into one step, the unit `undo` a
 in, under `label`. Does nothing if nothing was logged. Drops the oldest step past the history's
 `max_steps`.
 
+Changes to one part or stash within a step fuse into one log, from its value before the step to
+its last one; the ones whose bytes end as they started are dropped. Padding can tell equal values
+apart, which only keeps a log.
+
 `label` is kept, not copied: pass a string literal or one that outlives the history.
 */
 commit :: proc {

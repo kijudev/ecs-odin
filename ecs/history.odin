@@ -14,11 +14,16 @@ steps. It only knows what was logged into it: unlogged changes to the same thing
 `logs` is one flat array and `steps` holds where each committed step ends, in `logs` and `bytes`.
 Logs past the last step are not committed yet. `cursor` counts the applied steps; the ones after
 it were undone and the next logged change drops them.
+
+Changes to one part, or one stash, fuse within a step: its first log keeps the value from before
+the step and takes every later value. `fused` maps a thing and kind to that log, a nil thing for
+a stash.
 */
 History :: struct($K: typeid) where intrinsics.type_is_enum(K) {
 	logs:      [dynamic]Log(K),
 	bytes:     [dynamic]byte,
 	steps:     [dynamic]History_Step,
+	fused:     map[u64]int,
 	cursor:    int,
 	max_steps: int,
 }
@@ -105,6 +110,7 @@ history_init :: proc(history: ^History($K), max_steps := 0, allocator := context
 		logs      = make([dynamic]Log(K), allocator),
 		bytes     = make([dynamic]byte, allocator),
 		steps     = make([dynamic]History_Step, allocator),
+		fused     = make(map[u64]int, allocator),
 		max_steps = max_steps,
 	}
 }
@@ -117,6 +123,7 @@ history_destroy :: proc(history: ^History($K)) {
 	delete(history.logs)
 	delete(history.bytes)
 	delete(history.steps)
+	delete(history.fused)
 	history^ = History(K){}
 }
 
@@ -131,12 +138,28 @@ history_reset :: proc(history: ^History($K), world: ^World(K)) {
 	clear(&history.logs)
 	clear(&history.bytes)
 	clear(&history.steps)
+	clear(&history.fused)
 	history.cursor = 0
 }
 
 /* See commit. */
 history_commit :: proc(history: ^History($K), world: ^World(K), label: string) {
-	if len(history.logs) == step_end(history, len(history.steps)).logs do return
+	clear(&history.fused)
+
+	// Drop the fused logs that ended where they started.
+	last := step_end(history, len(history.steps))
+	kept := last.logs
+	for log in history.logs[last.logs:] {
+		if is_noop(history, log) do continue
+		history.logs[kept] = log
+		kept += 1
+	}
+
+	resize(&history.logs, kept)
+	if kept == last.logs {
+		resize(&history.bytes, last.bytes)
+		return
+	}
 
 	step := History_Step{len(history.logs), len(history.bytes), label}
 	if _, err := append(&history.steps, step); err != nil do panic("Failed to allocate memory for history.")
@@ -318,10 +341,9 @@ world_remove_part_with_history :: proc(
 	if !part_pool_has(&world.part_pool, thing, kind) do return false
 
 	begin(world, history)
-	from := save_part(world, history, thing, kind)
-
+	to := log_to(world, history, thing, kind)
 	world_remove_part(world, thing, kind)
-	add_log(history, Log_Part(K){thing, kind, from, {}})
+	to.present = false
 
 	return true
 }
@@ -382,9 +404,9 @@ set_raw_with_history :: proc(
 	if !thing_pool_is_alive(&world.thing_pool, thing) do return false
 
 	begin(world, history)
-	from := save_part(world, history, thing, kind)
+	to := log_to(world, history, thing, kind)
 	set_raw(world, thing, kind, part)
-	add_log(history, Log_Part(K){thing, kind, from, save_part(world, history, thing, kind)})
+	save_part(world, history, thing, kind, to)
 	return true
 }
 
@@ -397,10 +419,9 @@ set_stash_raw_with_history :: proc(
 	history: ^History(K),
 ) {
 	begin(world, history)
-	from := save_stash(world, history, kind)
-
+	to := log_to(world, history, THING_NIL, kind)
 	set_stash_raw(world, kind, stash)
-	add_log(history, Log_Stash(K){kind, from, save_stash(world, history, kind)})
+	save_stash(world, history, kind, to)
 }
 
 /* Attaches `child` to `parent`, or detaches it for a nil `parent`, and logs where it was. */
@@ -583,29 +604,86 @@ put_part :: proc(
 	fmt.assertf(alive, "History thing %v is dead.", thing.idx)
 }
 
+/*
+Returns where the step's log of `thing`'s part of `kind`, or the stash of `kind` for a nil thing,
+keeps its new value. Logs it first, saving the value from before, if the step has no log of it yet.
+*/
 @(private = "file")
-save_part :: proc(world: ^World($K), history: ^History(K), thing: Thing, kind: K) -> Log_Value {
-	set := &world.part_pool.sets[kind]
-	part := part_set_get(set, thing)
-	if part == nil do return {}
+log_to :: proc(world: ^World($K), history: ^History(K), thing: Thing, kind: K) -> ^Log_Value {
+	key := u64(transmute(u32)thing) << 32 | u64(kind)
+	index, found := history.fused[key]
+	if !found {
+		index = len(history.logs)
+		history.fused[key] = index
 
-	return save(history, part, set.part_size)
-}
-
-@(private = "file")
-save_stash :: proc(world: ^World($K), history: ^History(K), kind: K) -> Log_Value {
-	stash := stash_pool_get_raw(&world.stash_pool, kind)
-	return save(history, stash, type_info_of(world.stash_pool.types[kind]).size)
-}
-
-@(private = "file")
-save :: proc(history: ^History($K), data: rawptr, size: int) -> Log_Value {
-	value := Log_Value{len(history.bytes), size, true}
-	if size > 0 {
-		if _, err := append(&history.bytes, ..mem.byte_slice(data, size)); err != nil do panic("Failed to allocate memory for history.")
+		from: Log_Value
+		if thing == THING_NIL {
+			save_stash(world, history, kind, &from)
+			add_log(history, Log_Stash(K){kind = kind, from = from})
+		} else {
+			save_part(world, history, thing, kind, &from)
+			add_log(history, Log_Part(K){thing = thing, kind = kind, from = from})
+		}
 	}
 
-	return value
+	#partial switch &l in history.logs[index] {
+	case Log_Part(K):
+		return &l.to
+	case Log_Stash(K):
+		return &l.to
+	}
+	unreachable()
+}
+
+@(private = "file")
+save_part :: proc(
+	world: ^World($K),
+	history: ^History(K),
+	thing: Thing,
+	kind: K,
+	value: ^Log_Value,
+) {
+	set := &world.part_pool.sets[kind]
+	save(history, value, part_set_get(set, thing), set.part_size)
+}
+
+@(private = "file")
+save_stash :: proc(world: ^World($K), history: ^History(K), kind: K, value: ^Log_Value) {
+	stash := stash_pool_get_raw(&world.stash_pool, kind)
+	save(history, value, stash, type_info_of(world.stash_pool.types[kind]).size)
+}
+
+/* Saves `data` into `value`, over its bytes when it has them. A nil `data` means absent. */
+@(private = "file")
+save :: proc(history: ^History($K), value: ^Log_Value, data: rawptr, size: int) {
+	value.present = data != nil
+	if !value.present || size == 0 do return
+
+	if value.size == size {
+		mem.copy(&history.bytes[value.offset], data, size)
+		return
+	}
+
+	value^ = Log_Value{len(history.bytes), size, true}
+	if _, err := append(&history.bytes, ..mem.byte_slice(data, size)); err != nil do panic("Failed to allocate memory for history.")
+}
+
+/* Whether the log is a part or stash change that ended where it started. */
+@(private = "file")
+is_noop :: proc(history: ^History($K), log: Log(K)) -> bool {
+	from, to: Log_Value
+	#partial switch l in log {
+	case Log_Part(K):
+		from, to = l.from, l.to
+	case Log_Stash(K):
+		from, to = l.from, l.to
+	case:
+		return false
+	}
+
+	if from.present != to.present do return false
+	if !from.present || from.size == 0 do return true
+	return mem.compare_ptrs(value_data(history, from), value_data(history, to), from.size) == 0
 }
 
 @(private = "file")

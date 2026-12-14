@@ -272,6 +272,131 @@ history_stash_undo_redo :: proc(t: ^testing.T) {
 	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 1})
 }
 
+// >--------------------------------------------------------------------- Fusing
+
+@(test)
+history_fuses_part_changes :: proc(t: ^testing.T) {
+	world: World
+	history: History
+	make_world(&world, &history)
+	defer destroy_world(&world, &history)
+
+	thing := ecs.spawn(&world)
+	for i in 0 ..< 100 do ecs.set_part(&world, thing, .Position, Position{f32(i), 0}, &history)
+	ecs.commit(&history, &world, "drag")
+	testing.expect_value(t, len(history.logs), 1)
+	testing.expect_value(t, len(history.bytes), size_of(Position))
+
+	for i in 0 ..< 100 do ecs.set_part(&world, thing, .Position, Position{0, f32(i)}, &history)
+	ecs.commit(&history, &world, "drag")
+	testing.expect_value(t, len(history.logs), 2)
+	testing.expect_value(t, len(history.bytes), 3 * size_of(Position))
+
+	ecs.undo(&history, &world)
+	expect_part(t, &world, thing, .Position, Position{99, 0})
+	ecs.undo(&history, &world)
+	testing.expect(t, !ecs.has_part(&world, thing, .Position))
+	ecs.redo(&history, &world)
+	ecs.redo(&history, &world)
+	expect_part(t, &world, thing, .Position, Position{0, 99})
+}
+
+@(test)
+history_fuses_remove_and_set :: proc(t: ^testing.T) {
+	world: World
+	history: History
+	make_world(&world, &history)
+	defer destroy_world(&world, &history)
+
+	thing := ecs.spawn(&world)
+	ecs.set_part(&world, thing, .Position, Position{1, 1}, &history)
+	ecs.commit(&history, &world, "set")
+
+	ecs.set_part(&world, thing, .Position, Position{2, 2}, &history)
+	ecs.remove_part(&world, thing, .Position, &history)
+	ecs.set_part(&world, thing, .Position, Position{3, 3}, &history)
+	ecs.commit(&history, &world, "edit")
+	testing.expect_value(t, len(history.logs), 2)
+	testing.expect_value(t, len(history.bytes), 3 * size_of(Position))
+
+	ecs.undo(&history, &world)
+	expect_part(t, &world, thing, .Position, Position{1, 1})
+	ecs.redo(&history, &world)
+	expect_part(t, &world, thing, .Position, Position{3, 3})
+}
+
+@(test)
+history_fuses_stash_changes :: proc(t: ^testing.T) {
+	world: World
+	history: History
+	make_world(&world, &history)
+	defer destroy_world(&world, &history)
+
+	for i in 1 ..= 3 do ecs.set_stash(&world, .Time, Time{delta = f32(i)}, &history)
+	ecs.commit(&history, &world, "tick")
+	testing.expect_value(t, len(history.logs), 1)
+
+	ecs.undo(&history, &world)
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{})
+	ecs.redo(&history, &world)
+	testing.expect_value(t, ecs.get_stash(&world, .Time, Time), Time{delta = 3})
+}
+
+@(test)
+history_fuse_drops_noops :: proc(t: ^testing.T) {
+	world: World
+	history: History
+	make_world(&world, &history)
+	defer destroy_world(&world, &history)
+
+	thing := ecs.spawn(&world)
+	ecs.set_part(&world, thing, .Position, Position{1, 1}, &history)
+	ecs.commit(&history, &world, "set")
+	bytes := len(history.bytes)
+
+	ecs.set_part(&world, thing, .Position, Position{2, 2}, &history)
+	ecs.set_part(&world, thing, .Position, Position{1, 1}, &history)
+	ecs.set_part(&world, thing, .Tag, &history)
+	ecs.remove_part(&world, thing, .Tag, &history)
+	ecs.commit(&history, &world, "back")
+	testing.expect_value(t, ecs.history_count_undo(&history), 1)
+	testing.expect_value(t, len(history.logs), 1)
+	testing.expect_value(t, len(history.bytes), bytes)
+
+	// A no-op dropped next to a real change leaves the change.
+	ecs.set_part(&world, thing, .Tag, &history)
+	ecs.set_part(&world, thing, .Position, Position{2, 2}, &history)
+	ecs.remove_part(&world, thing, .Tag, &history)
+	ecs.commit(&history, &world, "move")
+	testing.expect_value(t, len(history.logs), 2)
+
+	ecs.undo(&history, &world)
+	expect_part(t, &world, thing, .Position, Position{1, 1})
+	testing.expect(t, !ecs.has_part(&world, thing, .Tag))
+}
+
+@(test)
+history_fuse_then_kill :: proc(t: ^testing.T) {
+	world: World
+	history: History
+	make_world(&world, &history)
+	defer destroy_world(&world, &history)
+
+	thing := ecs.spawn(&world)
+	ecs.set_part(&world, thing, .Position, Position{1, 1}, &history)
+	ecs.commit(&history, &world, "set")
+
+	ecs.set_part(&world, thing, .Position, Position{2, 2}, &history)
+	ecs.kill(&world, thing, &history)
+	ecs.commit(&history, &world, "kill")
+
+	ecs.undo(&history, &world)
+	testing.expect(t, ecs.is_alive(&world, thing))
+	expect_part(t, &world, thing, .Position, Position{1, 1})
+	ecs.redo(&history, &world)
+	testing.expect(t, !ecs.is_alive(&world, thing))
+}
+
 // >---------------------------------------------------------------- Hierarchies
 
 @(test)
