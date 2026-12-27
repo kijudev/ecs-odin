@@ -110,6 +110,7 @@ without running anything, so whatever they reference is up to the caller.
 
 Asserts:
 - `kind` is not registered yet, as a part, a stash or a hierarchy.
+- `T` holds no Thing in a raw union, nothing tells merge when those bytes are a Thing.
 */
 world_register_part :: proc(world: ^World($K), kind: K, $T: typeid) {
 	assert_kind_free(world, kind)

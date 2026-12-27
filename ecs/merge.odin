@@ -1,6 +1,7 @@
 package ecs
 
 import "base:intrinsics"
+import "base:runtime"
 import "core:fmt"
 import "core:mem"
 
@@ -25,7 +26,7 @@ world_merge_with_history :: proc(
 /*
 Merges `src` into `dst`, logging into `history` when LOG is set. Things first, so every part and
 link has its dst thing, then parts kind by kind, then links in pre-order. A part holding Things is
-copied into `scratch` first and its Things remapped there.
+copied into `scratch` first and its Things remapped there, by offset or by walking its type.
 */
 @(private = "file")
 merge_worlds :: proc(
@@ -67,13 +68,18 @@ merge_worlds :: proc(
 			to := remap[set.things[i].idx]
 			part := parts_get_unchecked(set, i)
 
-			if len(set.thing_offsets) > 0 {
+			switch set.thing_layout {
+			case .None:
+			case .Offsets:
 				mem.copy(raw_data(scratch), part, set.part_size)
 				for offset in set.thing_offsets {
-					at := (^Thing)(&scratch[offset])
-					thing := intrinsics.unaligned_load(at)
-					intrinsics.unaligned_store(at, remap_thing(src, remap, thing))
+					remap_thing_at(src, remap, uintptr(&scratch[offset]))
 				}
+				part = raw_data(scratch)
+			case .Unions:
+				mem.copy(raw_data(scratch), part, set.part_size)
+				info := type_info_of(src.part_pool.types[kind])
+				remap_things_in(src, remap, info, uintptr(raw_data(scratch)))
 				part = raw_data(scratch)
 			}
 
@@ -127,12 +133,6 @@ assert_merge_kinds :: proc(dst, src: ^World($K), loc := #caller_location) {
 			type,
 			loc = loc,
 		)
-		fmt.assertf(
-			!src.part_pool.sets[kind].thing_in_union,
-			"Cannot merge: part kind %v holds a Thing in a union, which merge can't remap.",
-			kind,
-			loc = loc,
-		)
 	}
 
 	for kind in src.hierarchy_pool.registered {
@@ -158,7 +158,7 @@ alloc_merge_scratch :: proc(src: ^World($K), allocator: mem.Allocator) -> []byte
 	size, align := 0, 1
 	for kind in src.part_pool.registered {
 		set := &src.part_pool.sets[kind]
-		if len(set.thing_offsets) == 0 do continue
+		if set.thing_layout == .None do continue
 
 		size = max(size, set.part_size)
 		align = max(align, set.part_align)
@@ -168,6 +168,52 @@ alloc_merge_scratch :: proc(src: ^World($K), allocator: mem.Allocator) -> []byte
 	scratch, err := mem.alloc_bytes_non_zeroed(size, align, allocator)
 	if err != nil do panic("Failed to allocate memory for merge.")
 	return scratch
+}
+
+/*
+Remaps every Thing the value of the type at `data` holds inline. A union only has its active variant
+walked, and a fixed capacity array its first `len` elements, so stale bytes are never read as one.
+*/
+@(private = "file")
+remap_things_in :: proc(src: ^World($K), remap: []Thing, info: ^runtime.Type_Info, data: uintptr) {
+	if info.id == Thing {
+		remap_thing_at(src, remap, data)
+		return
+	}
+	if !type_has_thing(info) do return
+
+	#partial switch v in info.variant {
+	case runtime.Type_Info_Named:
+		remap_things_in(src, remap, v.base, data)
+	case runtime.Type_Info_Struct:
+		for i in 0 ..< v.field_count {
+			remap_things_in(src, remap, v.types[i], data + v.offsets[i])
+		}
+	case runtime.Type_Info_Union:
+		if variant := union_variant(v, data); variant != nil {
+			remap_things_in(src, remap, variant, data)
+		}
+	case runtime.Type_Info_Array:
+		for i in 0 ..< v.count {
+			remap_things_in(src, remap, v.elem, data + uintptr(i * v.elem_size))
+		}
+	case runtime.Type_Info_Enumerated_Array:
+		for i in 0 ..< v.count {
+			remap_things_in(src, remap, v.elem, data + uintptr(i * v.elem_size))
+		}
+	case runtime.Type_Info_Fixed_Capacity_Dynamic_Array:
+		count := intrinsics.unaligned_load((^int)(data + v.len_offset))
+		for i in 0 ..< clamp(count, 0, v.capacity) {
+			remap_things_in(src, remap, v.elem, data + uintptr(i * v.elem_size))
+		}
+	}
+}
+
+/* Overwrites the src Thing at `at` with its dst thing, see remap_thing. Reads and writes unaligned. */
+@(private = "file")
+remap_thing_at :: proc(src: ^World($K), remap: []Thing, at: uintptr) {
+	thing := intrinsics.unaligned_load((^Thing)(at))
+	intrinsics.unaligned_store((^Thing)(at), remap_thing(src, remap, thing))
 }
 
 /* Maps a Thing held by a src part to its dst thing. A thing not alive in `src` maps to THING_NIL. */

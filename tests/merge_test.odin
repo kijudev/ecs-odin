@@ -32,6 +32,54 @@ Raw_Aim :: struct #raw_union {
 }
 
 @(private = "file")
+Raw_Vec :: struct #raw_union {
+	using xy: struct {
+		x, y: f32,
+	},
+	e:        [2]f32,
+}
+
+@(private = "file")
+Chase :: struct {
+	target: ecs.Thing,
+	speed:  f32,
+}
+
+// `seed` sits where Chase keeps its target, so a Wander can look like a Chase.
+@(private = "file")
+Wander :: struct {
+	seed:   u32,
+	radius: f32,
+}
+
+@(private = "file")
+Mind :: union {
+	Wander,
+	Chase,
+}
+
+// Packed, so the unions and their tags sit unaligned.
+@(private = "file")
+Brain :: struct #packed {
+	flag:     u8,
+	mind:     Mind,
+	fallback: Mind,
+	idle:     Mind,
+	direct:   ecs.Thing,
+}
+
+@(private = "file")
+Order :: union #no_nil {
+	Chase,
+	Wander,
+}
+
+@(private = "file")
+Orders :: struct {
+	list: [dynamic; 3]Order,
+}
+
+@(private = "file")
 make_world :: proc(world: ^World, allocator := context.allocator) {
 	init_test_world(world, allocator)
 	ecs.world_register_part(world, .Position, Position)
@@ -361,6 +409,118 @@ merge_with_history_redoes_remapped_things :: proc(t: ^testing.T) {
 }
 
 @(test)
+merge_remaps_things_in_maybe :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Maybe_Aim)
+	ecs.world_register_part(&dst, .Target, Maybe_Aim)
+
+	ecs.spawn(&dst)
+	a := ecs.spawn(&src)
+	ecs.set_part(&src, a, .Target, Maybe_Aim{{a, nil}})
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	aim, ok := ecs.get_part(&dst, remap[a.idx], .Target, Maybe_Aim)
+	testing.expect(t, ok)
+	testing.expect_value(t, aim.at[0].?, remap[a.idx])
+	testing.expect(t, aim.at[1] == nil)
+}
+
+@(test)
+merge_remaps_only_the_active_variant :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Brain)
+	ecs.world_register_part(&dst, .Target, Brain)
+
+	ecs.spawn(&dst)
+	ecs.spawn(&dst)
+	a := ecs.spawn(&src)
+	b := ecs.spawn(&src)
+
+	// The seed is the bits of the alive b, remapping it would change it.
+	seed := transmute(u32)b
+	brain := Brain{7, Chase{a, 2}, Wander{seed, 3}, nil, b}
+	ecs.set_part(&src, a, .Target, brain)
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	got, ok := ecs.get_part(&dst, remap[a.idx], .Target, Brain)
+	testing.expect(t, ok)
+	testing.expect_value(t, got.flag, 7)
+	testing.expect_value(t, got.mind, Mind(Chase{remap[a.idx], 2}))
+	testing.expect_value(t, got.fallback, Mind(Wander{seed, 3}))
+	testing.expect(t, got.idle == nil)
+	testing.expect_value(t, got.direct, remap[b.idx])
+}
+
+@(test)
+merge_remaps_unions_in_fixed_capacity_arrays_up_to_len :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Orders)
+	ecs.world_register_part(&dst, .Target, Orders)
+
+	ecs.spawn(&dst)
+	a := ecs.spawn(&src)
+	b := ecs.spawn(&src)
+
+	// Pops leave Chase{b} behind past len, where it is no order and must stay as it is.
+	orders: Orders
+	append(&orders.list, Order(Chase{a, 1}), Order(Wander{5, 2}), Order(Chase{b, 3}))
+	pop(&orders.list)
+	ecs.set_part(&src, a, .Target, orders)
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	got, ok := ecs.get_part(&dst, remap[a.idx], .Target, Orders)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(got.list), 2)
+	testing.expect_value(t, got.list[0], Order(Chase{remap[a.idx], 1}))
+	testing.expect_value(t, got.list[1], Order(Wander{5, 2}))
+
+	// The backing array comes first, see Type_Info_Fixed_Capacity_Dynamic_Array.len_offset.
+	backing := (^[3]Order)(&got.list)
+	testing.expect_value(t, backing[2], Order(Chase{b, 3}))
+}
+
+@(test)
+merge_copies_raw_unions_without_things :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Raw_Vec)
+	ecs.world_register_part(&dst, .Target, Raw_Vec)
+
+	a := ecs.spawn(&src)
+	vec: Raw_Vec
+	vec.x, vec.y = 1, 2
+	ecs.set_part(&src, a, .Target, vec)
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	got, ok := ecs.get_part(&dst, remap[a.idx], .Target, Raw_Vec)
+	testing.expect(t, ok)
+	testing.expect_value(t, got.e, [2]f32{1, 2})
+}
+
+@(test)
 merge_marks_parts_dirty :: proc(t: ^testing.T) {
 	src, dst: World
 	make_world(&src)
@@ -380,44 +540,19 @@ merge_marks_parts_dirty :: proc(t: ^testing.T) {
 // >-------------------------------------------------------------------- Asserts
 
 @(test)
-merge_part_with_thing_in_union_asserts :: proc(t: ^testing.T) {
+register_part_with_thing_in_raw_union_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
 	allocator := assert_allocator()
-	src, dst: World
-	make_world(&src, allocator)
-	make_world(&dst, allocator)
-	ecs.world_register_part(&src, .Target, Maybe_Aim)
-	ecs.world_register_part(&dst, .Target, Maybe_Aim)
+	world: World
+	make_world(&world, allocator)
 
-	remap: [8]ecs.Thing
 	testing.expect_assert_message(
 		t,
-		"Cannot merge: part kind Target holds a Thing in a union, which merge can't remap.",
+		"Part type Raw_Aim holds a Thing in a raw union, use a tagged union instead.",
 	)
-	ecs.merge(&dst, &src, remap[:])
-	testing.fail_now(t, "The call did not assert.")
-}
-
-@(test)
-merge_part_with_thing_in_raw_union_asserts :: proc(t: ^testing.T) {
-	// Nothing to check when asserts are compiled out.
-	when ODIN_DISABLE_ASSERT do return
-
-	allocator := assert_allocator()
-	src, dst: World
-	make_world(&src, allocator)
-	make_world(&dst, allocator)
-	ecs.world_register_part(&src, .Target, Raw_Aim)
-	ecs.world_register_part(&dst, .Target, Raw_Aim)
-
-	remap: [8]ecs.Thing
-	testing.expect_assert_message(
-		t,
-		"Cannot merge: part kind Target holds a Thing in a union, which merge can't remap.",
-	)
-	ecs.merge(&dst, &src, remap[:])
+	ecs.world_register_part(&world, .Target, Raw_Aim)
 	testing.fail_now(t, "The call did not assert.")
 }
 

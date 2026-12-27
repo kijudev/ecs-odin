@@ -773,9 +773,9 @@ order are not merged. Merged parts count as written, so tracked kinds mark them 
 
 `remap` is indexed by idx only: a stale src thing maps to whatever thing took its slot.
 
-Things held in parts, in nested structs and arrays too, are src handles and get remapped: an alive
-one to its dst thing, THING_NIL and a stale or dead one to THING_NIL. Things behind pointers,
-slices and maps are not part of the value and stay as they are.
+Things held in parts, in nested structs, arrays and the active variant of unions too, are src
+handles and get remapped: an alive one to its dst thing, THING_NIL and a stale or dead one to
+THING_NIL. Things behind pointers, slices and maps are not part of the value and stay as they are.
 
 With a `History` as the last argument, every change is also logged, see `commit`. Commit once
 after to undo the merge as one step.
@@ -787,7 +787,6 @@ Asserts:
 - `remap` has at least `count_slots(src)` entries.
 - every part kind of `src` is registered in `dst` with the same type.
 - every hierarchy kind of `src` is registered in `dst`.
-- no part type of `src` holds a Thing in a union or raw union, merge can't find it there.
 */
 merge :: proc {
 	world_merge,
