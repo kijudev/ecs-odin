@@ -17,7 +17,8 @@ Removing moves the last part into the hole, so the order of parts changes; part_
 reorders them on purpose, gathering into `spare_things` and `spare_parts` and swapping them in.
 The sorts in sort.odin keep their scratch in `sort_order` and `sort_keys` between sorts. The spares
 and the scratch are only allocated by the first permute or sort. `is_sorted` is set by a permute
-and cleared whenever a part is added or removed.
+and cleared whenever a part is added or removed. `thing_offsets` locates every Thing a part holds
+inline, for merge to remap; `thing_in_union` is set if one sits in a union, where no offset finds it.
 */
 Part_Set :: struct {
 	part_size:      int,
@@ -32,6 +33,8 @@ Part_Set :: struct {
 	sort_order:     []Part_Idx,
 	sort_keys:      []byte,
 	is_sorted:      bool,
+	thing_offsets:  []uintptr,
+	thing_in_union: bool,
 	allocator:      mem.Allocator,
 }
 
@@ -52,11 +55,14 @@ Part_Zero_Sized: byte
 // >------------------------------------------------------------------- Part_Set
 
 /*
-Initializes the set for parts of the type described by `part_info`. Nothing is allocated until
-the first insert.
+Initializes the set for parts of the type described by `part_info`. Only the offsets of the Things
+the part type holds are allocated here, the parts wait for the first insert.
 
 Asserts:
 - `part_info` is not nil.
+
+Panics:
+- if allocating the Thing offsets fails.
 */
 part_set_init :: proc(
 	set: ^Part_Set,
@@ -82,6 +88,16 @@ part_set_init :: proc(
 	}
 
 	paged_array_init(&set.indices, allocator)
+
+	count := 0
+	set.thing_in_union = !collect_thing_offsets(part_info, 0, nil, &count)
+	if !set.thing_in_union && count > 0 {
+		offsets, err := make([]uintptr, count, allocator)
+		if err != nil do panic("Failed to allocate memory for part set.")
+		set.thing_offsets = offsets
+		count = 0
+		collect_thing_offsets(part_info, 0, set.thing_offsets, &count)
+	}
 }
 
 /* Frees the set with the allocator it was initialized with and zeroes it. */
@@ -94,6 +110,7 @@ part_set_destroy :: proc(set: ^Part_Set) {
 	delete(set.spare_parts, set.allocator)
 	delete(set.sort_order, set.allocator)
 	delete(set.sort_keys, set.allocator)
+	delete(set.thing_offsets, set.allocator)
 	set^ = Part_Set{}
 }
 
@@ -570,4 +587,93 @@ grown_capacity :: proc(capacity: int, needed: int) -> int {
 	new_capacity := max(capacity, 1)
 	for new_capacity < needed do new_capacity *= 2
 	return new_capacity
+}
+
+/*
+Walks a value of the type placed at `offset` and writes the offset of every Thing it holds inline:
+in nested structs and arrays, every element of a fixed capacity array included. All are counted in
+`count`, only the first `len(offsets)` written, so a nil `offsets` just counts. What pointers,
+slices and maps point to is not part of the value, so it is skipped.
+
+Returns false if a Thing sits in a union or raw union, where its offset depends on the variant.
+*/
+@(private)
+collect_thing_offsets :: proc(
+	info: ^runtime.Type_Info,
+	offset: uintptr,
+	offsets: []uintptr,
+	count: ^int,
+) -> bool {
+	if info.id == Thing {
+		if count^ < len(offsets) do offsets[count^] = offset
+		count^ += 1
+		return true
+	}
+
+	#partial switch v in info.variant {
+	case runtime.Type_Info_Named:
+		return collect_thing_offsets(v.base, offset, offsets, count)
+	case runtime.Type_Info_Struct:
+		if .raw_union in v.flags do return !type_has_thing(info)
+		for i in 0 ..< v.field_count {
+			collect_thing_offsets(v.types[i], offset + v.offsets[i], offsets, count) or_return
+		}
+	case runtime.Type_Info_Union:
+		return !type_has_thing(info)
+	case runtime.Type_Info_Array:
+		return collect_elem_thing_offsets(v.elem, v.elem_size, v.count, offset, offsets, count)
+	case runtime.Type_Info_Enumerated_Array:
+		return collect_elem_thing_offsets(v.elem, v.elem_size, v.count, offset, offsets, count)
+	case runtime.Type_Info_Fixed_Capacity_Dynamic_Array:
+		return collect_elem_thing_offsets(v.elem, v.elem_size, v.capacity, offset, offsets, count)
+	}
+
+	return true
+}
+
+/* collect_thing_offsets for each of `elem_count` elements, skipping element types without a Thing. */
+@(private = "file")
+collect_elem_thing_offsets :: proc(
+	elem: ^runtime.Type_Info,
+	elem_size: int,
+	elem_count: int,
+	offset: uintptr,
+	offsets: []uintptr,
+	count: ^int,
+) -> bool {
+	if !type_has_thing(elem) do return true
+
+	for i in 0 ..< elem_count {
+		elem_offset := offset + uintptr(i * elem_size)
+		collect_thing_offsets(elem, elem_offset, offsets, count) or_return
+	}
+
+	return true
+}
+
+/* Checks whether a value of the type holds a Thing inline, union variants included. */
+@(private = "file")
+type_has_thing :: proc(info: ^runtime.Type_Info) -> bool {
+	if info.id == Thing do return true
+
+	#partial switch v in info.variant {
+	case runtime.Type_Info_Named:
+		return type_has_thing(v.base)
+	case runtime.Type_Info_Struct:
+		for i in 0 ..< v.field_count {
+			if type_has_thing(v.types[i]) do return true
+		}
+	case runtime.Type_Info_Union:
+		for variant in v.variants {
+			if type_has_thing(variant) do return true
+		}
+	case runtime.Type_Info_Array:
+		return type_has_thing(v.elem)
+	case runtime.Type_Info_Enumerated_Array:
+		return type_has_thing(v.elem)
+	case runtime.Type_Info_Fixed_Capacity_Dynamic_Array:
+		return type_has_thing(v.elem)
+	}
+
+	return false
 }

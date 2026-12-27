@@ -6,7 +6,29 @@ import ecs "../ecs"
 
 @(private = "file")
 Aim :: struct {
+	at:    ecs.Thing,
+	power: f32,
+}
+
+// Packed, so the Things sit unaligned.
+@(private = "file")
+Squad :: struct #packed {
+	flag:    u8,
+	members: [3]ecs.Thing,
+	lead:    struct {
+		thing: ecs.Thing,
+	},
+}
+
+@(private = "file")
+Maybe_Aim :: struct {
 	at: [2]Maybe(ecs.Thing),
+}
+
+@(private = "file")
+Raw_Aim :: struct #raw_union {
+	at:   ecs.Thing,
+	bits: u32,
 }
 
 @(private = "file")
@@ -68,7 +90,11 @@ merge_copies_things_and_parts :: proc(t: ^testing.T) {
 	testing.expect(t, remap[a.idx] != kept && remap[b.idx] != kept)
 
 	testing.expect_value(t, ecs.get_part_kinds(&dst, remap[a.idx]), bit_set[Kind]{.Position, .Tag})
-	testing.expect_value(t, ecs.get_part_kinds(&dst, remap[b.idx]), bit_set[Kind]{.Health, .Position})
+	testing.expect_value(
+		t,
+		ecs.get_part_kinds(&dst, remap[b.idx]),
+		bit_set[Kind]{.Health, .Position},
+	)
 	expect_part(t, &dst, remap[a.idx], .Position, Position{1, 2})
 	expect_part(t, &dst, remap[b.idx], .Position, Position{5, 6})
 	expect_part(t, &dst, remap[b.idx], .Health, Health{3})
@@ -102,7 +128,11 @@ merge_twice_makes_two_instances :: proc(t: ^testing.T) {
 	expect_part(t, &dst, first[child.idx], .Position, Position{1, 2})
 	expect_part(t, &dst, second[child.idx], .Position, Position{1, 2})
 	testing.expect_value(t, ecs.get_parent(&dst, .Transform, first[child.idx]), first[parent.idx])
-	testing.expect_value(t, ecs.get_parent(&dst, .Transform, second[child.idx]), second[parent.idx])
+	testing.expect_value(
+		t,
+		ecs.get_parent(&dst, .Transform, second[child.idx]),
+		second[parent.idx],
+	)
 }
 
 @(test)
@@ -207,6 +237,130 @@ merge_with_history_undoes_as_one_step :: proc(t: ^testing.T) {
 }
 
 @(test)
+merge_remaps_things_in_parts :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Aim)
+	ecs.world_register_part(&dst, .Target, Aim)
+	ecs.world_register_part(&src, .Velocity, Squad)
+	ecs.world_register_part(&dst, .Velocity, Squad)
+
+	// Shifts the dst things, so an unmapped src thing would point at the wrong one.
+	ecs.spawn(&dst)
+	ecs.spawn(&dst)
+
+	a := ecs.spawn(&src)
+	b := ecs.spawn(&src)
+	ecs.set_part(&src, a, .Target, Aim{b, 1.5})
+	ecs.set_part(&src, b, .Target, Aim{a, 2})
+	ecs.set_part(&src, b, .Velocity, Squad{7, {a, ecs.THING_NIL, b}, {a}})
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	ra, rb := remap[a.idx], remap[b.idx]
+	testing.expect(t, ra != a && rb != b)
+	expect_part(t, &dst, ra, .Target, Aim{rb, 1.5})
+	expect_part(t, &dst, rb, .Target, Aim{ra, 2})
+	expect_part(t, &dst, rb, .Velocity, Squad{7, {ra, ecs.THING_NIL, rb}, {ra}})
+
+	// src is only read.
+	expect_part(t, &src, a, .Target, Aim{b, 1.5})
+}
+
+@(test)
+merge_drops_dead_things_in_parts :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Aim)
+	ecs.world_register_part(&dst, .Target, Aim)
+	ecs.world_register_part(&src, .Velocity, Squad)
+	ecs.world_register_part(&dst, .Velocity, Squad)
+
+	holder := ecs.spawn(&src)
+	dead := ecs.spawn(&src)
+	stale := ecs.spawn(&src)
+	ecs.kill(&src, dead)
+	ecs.kill(&src, stale)
+	reused := ecs.spawn(&src)
+	testing.expect_value(t, reused.idx, stale.idx)
+
+	ecs.set_part(&src, holder, .Target, Aim{stale, 1})
+	ecs.set_part(&src, holder, .Velocity, Squad{1, {dead, stale, reused}, {dead}})
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:]))
+
+	to := remap[holder.idx]
+	expect_part(t, &dst, to, .Target, Aim{ecs.THING_NIL, 1})
+	nil_thing := ecs.THING_NIL
+	expect_part(
+		t,
+		&dst,
+		to,
+		.Velocity,
+		Squad{1, {nil_thing, nil_thing, remap[reused.idx]}, {nil_thing}},
+	)
+}
+
+@(test)
+merge_twice_remaps_things_per_instance :: proc(t: ^testing.T) {
+	src, dst: World
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Aim)
+	ecs.world_register_part(&dst, .Target, Aim)
+
+	a := ecs.spawn(&src)
+	b := ecs.spawn(&src)
+	ecs.set_part(&src, a, .Target, Aim{b, 1})
+
+	first, second: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, first[:]))
+	testing.expect(t, ecs.merge(&dst, &src, second[:]))
+
+	expect_part(t, &dst, first[a.idx], .Target, Aim{first[b.idx], 1})
+	expect_part(t, &dst, second[a.idx], .Target, Aim{second[b.idx], 1})
+}
+
+@(test)
+merge_with_history_redoes_remapped_things :: proc(t: ^testing.T) {
+	src, dst: World
+	history: History
+	make_world(&src)
+	defer ecs.world_destroy(&src)
+	make_world(&dst)
+	defer ecs.world_destroy(&dst)
+	ecs.world_register_part(&src, .Target, Aim)
+	ecs.world_register_part(&dst, .Target, Aim)
+	ecs.history_init(&history)
+	defer ecs.history_destroy(&history)
+
+	ecs.spawn(&dst)
+	a := ecs.spawn(&src)
+	b := ecs.spawn(&src)
+	ecs.set_part(&src, a, .Target, Aim{b, 1})
+
+	remap: [8]ecs.Thing
+	testing.expect(t, ecs.merge(&dst, &src, remap[:], &history))
+	ecs.commit(&history, &dst, "merge")
+
+	testing.expect(t, ecs.undo(&history, &dst))
+	testing.expect_value(t, ecs.count_parts(&dst, .Target), 0)
+
+	testing.expect(t, ecs.redo(&history, &dst))
+	expect_part(t, &dst, remap[a.idx], .Target, Aim{remap[b.idx], 1})
+}
+
+@(test)
 merge_marks_parts_dirty :: proc(t: ^testing.T) {
 	src, dst: World
 	make_world(&src)
@@ -226,7 +380,7 @@ merge_marks_parts_dirty :: proc(t: ^testing.T) {
 // >-------------------------------------------------------------------- Asserts
 
 @(test)
-merge_part_with_thing_asserts :: proc(t: ^testing.T) {
+merge_part_with_thing_in_union_asserts :: proc(t: ^testing.T) {
 	// Nothing to check when asserts are compiled out.
 	when ODIN_DISABLE_ASSERT do return
 
@@ -234,11 +388,35 @@ merge_part_with_thing_asserts :: proc(t: ^testing.T) {
 	src, dst: World
 	make_world(&src, allocator)
 	make_world(&dst, allocator)
-	ecs.world_register_part(&src, .Target, Aim)
-	ecs.world_register_part(&dst, .Target, Aim)
+	ecs.world_register_part(&src, .Target, Maybe_Aim)
+	ecs.world_register_part(&dst, .Target, Maybe_Aim)
 
 	remap: [8]ecs.Thing
-	testing.expect_assert_message(t, "Cannot merge: part kind Target holds a Thing, which merge doesn't remap.")
+	testing.expect_assert_message(
+		t,
+		"Cannot merge: part kind Target holds a Thing in a union, which merge can't remap.",
+	)
+	ecs.merge(&dst, &src, remap[:])
+	testing.fail_now(t, "The call did not assert.")
+}
+
+@(test)
+merge_part_with_thing_in_raw_union_asserts :: proc(t: ^testing.T) {
+	// Nothing to check when asserts are compiled out.
+	when ODIN_DISABLE_ASSERT do return
+
+	allocator := assert_allocator()
+	src, dst: World
+	make_world(&src, allocator)
+	make_world(&dst, allocator)
+	ecs.world_register_part(&src, .Target, Raw_Aim)
+	ecs.world_register_part(&dst, .Target, Raw_Aim)
+
+	remap: [8]ecs.Thing
+	testing.expect_assert_message(
+		t,
+		"Cannot merge: part kind Target holds a Thing in a union, which merge can't remap.",
+	)
 	ecs.merge(&dst, &src, remap[:])
 	testing.fail_now(t, "The call did not assert.")
 }

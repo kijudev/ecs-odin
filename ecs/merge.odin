@@ -1,6 +1,6 @@
 package ecs
 
-import "base:runtime"
+import "base:intrinsics"
 import "core:fmt"
 import "core:mem"
 
@@ -24,7 +24,8 @@ world_merge_with_history :: proc(
 
 /*
 Merges `src` into `dst`, logging into `history` when LOG is set. Things first, so every part and
-link has its dst thing, then parts kind by kind, then links in pre-order.
+link has its dst thing, then parts kind by kind, then links in pre-order. A part holding Things is
+copied into `scratch` first and its Things remapped there.
 */
 @(private = "file")
 merge_worlds :: proc(
@@ -47,6 +48,9 @@ merge_worlds :: proc(
 		return false
 	}
 
+	scratch := alloc_merge_scratch(src, dst.part_pool.allocator)
+	defer delete(scratch, dst.part_pool.allocator)
+
 	mem.zero_slice(remap[:slots])
 	it := thing_pool_iter_alive(&src.thing_pool)
 	for thing in thing_iter(&it) {
@@ -62,6 +66,16 @@ merge_worlds :: proc(
 		for i in 0 ..< set.parts_count {
 			to := remap[set.things[i].idx]
 			part := parts_get_unchecked(set, i)
+
+			if len(set.thing_offsets) > 0 {
+				mem.copy(raw_data(scratch), part, set.part_size)
+				for offset in set.thing_offsets {
+					at := (^Thing)(&scratch[offset])
+					thing := intrinsics.unaligned_load(at)
+					intrinsics.unaligned_store(at, remap_thing(src, remap, thing))
+				}
+				part = raw_data(scratch)
+			}
 
 			when LOG {
 				set_raw_with_history(dst, to, kind, part, history)
@@ -114,8 +128,8 @@ assert_merge_kinds :: proc(dst, src: ^World($K), loc := #caller_location) {
 			loc = loc,
 		)
 		fmt.assertf(
-			!type_has_thing(type_info_of(type)),
-			"Cannot merge: part kind %v holds a Thing, which merge doesn't remap.",
+			!src.part_pool.sets[kind].thing_in_union,
+			"Cannot merge: part kind %v holds a Thing in a union, which merge can't remap.",
 			kind,
 			loc = loc,
 		)
@@ -132,31 +146,33 @@ assert_merge_kinds :: proc(dst, src: ^World($K), loc := #caller_location) {
 }
 
 /*
-Checks whether a value of the type holds a Thing inline: in nested structs, arrays and union
-variants. What pointers, slices and maps point to is not part of the value, so it is not checked.
+Allocates scratch for one part of the biggest src kind holding Things, aligned for any of them.
+
+Returns nil if no src kind holds a Thing.
+
+Panics:
+- if the allocation fails.
 */
 @(private = "file")
-type_has_thing :: proc(info: ^runtime.Type_Info) -> bool {
-	if info.id == Thing do return true
+alloc_merge_scratch :: proc(src: ^World($K), allocator: mem.Allocator) -> []byte {
+	size, align := 0, 1
+	for kind in src.part_pool.registered {
+		set := &src.part_pool.sets[kind]
+		if len(set.thing_offsets) == 0 do continue
 
-	#partial switch v in info.variant {
-	case runtime.Type_Info_Named:
-		return type_has_thing(v.base)
-	case runtime.Type_Info_Struct:
-		for i in 0 ..< v.field_count {
-			if type_has_thing(v.types[i]) do return true
-		}
-	case runtime.Type_Info_Union:
-		for variant in v.variants {
-			if type_has_thing(variant) do return true
-		}
-	case runtime.Type_Info_Array:
-		return type_has_thing(v.elem)
-	case runtime.Type_Info_Enumerated_Array:
-		return type_has_thing(v.elem)
-	case runtime.Type_Info_Fixed_Capacity_Dynamic_Array:
-		return type_has_thing(v.elem)
+		size = max(size, set.part_size)
+		align = max(align, set.part_align)
 	}
+	if size == 0 do return nil
 
-	return false
+	scratch, err := mem.alloc_bytes_non_zeroed(size, align, allocator)
+	if err != nil do panic("Failed to allocate memory for merge.")
+	return scratch
+}
+
+/* Maps a Thing held by a src part to its dst thing. A thing not alive in `src` maps to THING_NIL. */
+@(private = "file")
+remap_thing :: proc(src: ^World($K), remap: []Thing, thing: Thing) -> Thing {
+	if !thing_pool_is_alive(&src.thing_pool, thing) do return THING_NIL
+	return remap[thing.idx]
 }
