@@ -72,6 +72,11 @@ stuff_count_free :: proc(stuff: Stuff($K)) -> int {
 	return world_count_free(stuff.world)
 }
 
+/* See count_slots. */
+stuff_count_slots :: proc(stuff: Stuff($K)) -> int {
+	return world_count_slots(stuff.world)
+}
+
 /* See iter_alive. */
 stuff_iter_alive :: proc(stuff: Stuff($K)) -> Thing_Iter {
 	return world_iter_alive(stuff.world)

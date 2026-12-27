@@ -171,6 +171,16 @@ thing_pool_count_free :: proc(pool: ^Thing_Pool) -> int {
 	return pool.free_count
 }
 
+/* Counts the slots ever used, slot 0 included, so every thing has an idx below it. */
+thing_pool_count_slots :: proc(pool: ^Thing_Pool) -> int {
+	return pool.slots_next
+}
+
+/* Counts the things `thing_pool_spawn` can still hand out: free slots plus never used ones. */
+thing_pool_count_room :: proc(pool: ^Thing_Pool) -> int {
+	return pool.free_count + len(pool.slots) - pool.slots_next
+}
+
 /*
 Kills the thing, freeing its slot for reuse.
 

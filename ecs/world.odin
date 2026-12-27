@@ -188,6 +188,11 @@ world_count_free :: proc(world: ^World($K)) -> int {
 	return thing_pool_count_free(&world.thing_pool)
 }
 
+/* See count_slots. */
+world_count_slots :: proc(world: ^World($K)) -> int {
+	return thing_pool_count_slots(&world.thing_pool)
+}
+
 /* See iter_alive. */
 world_iter_alive :: proc(world: ^World($K)) -> Thing_Iter {
 	return thing_pool_iter_alive(&world.thing_pool)

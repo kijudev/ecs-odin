@@ -87,6 +87,15 @@ count_free :: proc {
 }
 
 /*
+Counts the thing slots ever used, so every thing has an idx below it. Sizes an array indexed by
+`thing.idx`, like the `remap` of `merge`.
+*/
+count_slots :: proc {
+	world_count_slots,
+	stuff_count_slots,
+}
+
+/*
 Makes an iterator over every alive thing, in slot order. Advance it with
 `for thing in iter(&it)`. Killing things while iterating is fine, the current one included. A
 thing spawned while iterating is visited only if its slot is past the iterator.
@@ -751,6 +760,34 @@ Asserts:
 apply :: proc {
 	world_apply,
 	world_apply_with_history,
+}
+
+// >---------------------------------------------------------------------- Merge
+
+/*
+Copies every alive thing of `src` into `dst`, with its parts and hierarchy links. Each src thing
+gets a new dst thing, written to `remap[src_thing.idx]`; slots of dead src things get THING_NIL.
+`src` is only read, so it can be merged again, into the same world or another. Trees keep their
+sibling order, merged roots come after the roots `dst` already has. Stashes, dirty state and sort
+order are not merged. Merged parts count as written, so tracked kinds mark them dirty.
+
+`remap` is indexed by idx only: a stale src thing maps to whatever thing took its slot.
+
+With a `History` as the last argument, every change is also logged, see `commit`. Commit once
+after to undo the merge as one step.
+
+Returns false, changing nothing, if `dst` has no room for every alive thing of `src`.
+
+Asserts:
+- `dst` and `src` are different worlds.
+- `remap` has at least `count_slots(src)` entries.
+- every part kind of `src` is registered in `dst` with the same type.
+- every hierarchy kind of `src` is registered in `dst`.
+- no part type of `src` holds a Thing, those are not remapped yet.
+*/
+merge :: proc {
+	world_merge,
+	world_merge_with_history,
 }
 
 // >-------------------------------------------------------------------- History
