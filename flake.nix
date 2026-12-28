@@ -36,6 +36,14 @@
           ENTT_INCLUDE = "${pkgs.entt}/include";
           FLECS_SRC = "${flecs}";
         };
+
+        # Just enough to vet and test; skips the default shell's source-built samply.
+        ci = pkgs.mkShell {
+          packages = [
+            pkgs.odin
+            pkgs.just
+          ];
+        };
       });
     };
 }
