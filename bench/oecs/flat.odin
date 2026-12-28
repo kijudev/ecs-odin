@@ -359,6 +359,7 @@ flat_cases := []Case {
 	{"structure", "add.D", add_d},
 	{"structure", "remove.D", remove_d},
 	{"query", "uniform.1", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A})}},
+	{"query", "uniform.2", proc(s: ^Sampler, n: int) -> f64 {return uniform(s, n, {.A, .B})}},
 	{
 		"query",
 		"uniform.4",

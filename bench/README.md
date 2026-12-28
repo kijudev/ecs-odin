@@ -49,7 +49,7 @@ Random-order cases walk the entities in a shuffled order that is the same in eve
 
 Each matching entity does `A.x += 1 + x` of the other parts in the query.
 
-- `uniform.1`, `uniform.4`: 1 or 4 parts on the full world.
+- `uniform.1`, `uniform.2`, `uniform.4`: 1, 2 or 4 parts on the full world.
 - `exclude`: A and B, skipping the half of the entities with Tag.
 - `sparse`: A and B when only 10% of the entities have B.
 - `fragmented`: A and B on the fragmented world.

@@ -325,6 +325,7 @@ std::vector<Case> flat_cases() {
         {"structure", "remove.D", remove_d},
 
         {"query", "uniform.1", uniform<>},
+        {"query", "uniform.2", uniform<B>},
         {"query", "uniform.4", uniform<B, C, D>},
         {"query", "exclude", exclude},
         {"query", "sparse", sparse},
